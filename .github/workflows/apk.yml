@@ -1,0 +1,52 @@
+# Builds a signed APK from any branch (and on demand from Actions -> Build APK).
+# The APK is uploaded as the workflow artifact machlator-apk.
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      MACHLATOR_FULL_SPEED: "1"
+      MACHLATOR_PINNED_KOTLIN: "1"  # the version tools/toolchain.py names, not the one this runner came with
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Toolchain cache (JDK, Kotlin, Android SDK / NDK)
+        uses: actions/cache@v4
+        with:
+          path: .deps
+          key: apk-toolchain-${{ runner.os }}-${{ hashFiles('tools/toolchain.py') }}
+          restore-keys: |
+            apk-toolchain-${{ runner.os }}-
+
+      - name: Build APK
+        run: python3 tools/build_apk.py --keep-version --accept-licenses
+
+      - name: Name the APK
+        run: |
+          version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android-app/src/main/AndroidManifest.xml)
+          mkdir -p out
+          cp work/Machlator.apk "out/Machlator-${version}-${GITHUB_SHA::7}.apk"
+          (cd out && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: machlator-apk
+          path: out/*
+          if-no-files-found: error
