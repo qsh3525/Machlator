@@ -18,11 +18,11 @@ constexpr const char* kLsfgLib = "libmlr_lsfg.so";
 
 // Mirrors runtime/third_party/lsfg/lsfg_bridge.h (the header itself is not included: this file is built against the
 // runtime's Vulkan setup, the library against its own). Keep the two in step.
-enum : int { kIdle = 0, kBuilding = 1, kCached = 2, kReady = 3, kNoDll = -1, kFailed = -2 };
+enum : int { kIdle = 0, kValidated = 2, kReady = 3, kNoDll = -1, kFailed = -2 };
 using LogFn = void (*)(int prio, const char* tag, const char* msg);
 struct LsfgApi {
     void (*set_log)(LogFn) = nullptr;
-    void (*start)(const char* dll, const char* cache) = nullptr;
+    void (*start)(const char* dll) = nullptr;
     int (*status)() = nullptr;
     const char* (*reason)() = nullptr;
     int (*init)(PFN_vkGetInstanceProcAddr, VkInstance, VkPhysicalDevice, VkDevice) = nullptr;
@@ -35,14 +35,11 @@ struct LsfgApi {
     void (*set_settle)(int on) = nullptr;
 };
 LsfgApi g_lsfg;
-std::atomic<bool> g_lsfg_armed{false};  // a DLL was given and libmlr_lsfg.so is loaded
+std::atomic<bool> g_lsfg_armed{false};
 std::mutex g_cfg_mtx;
-std::string g_lsfg_error MLR_GUARDED_BY(g_cfg_mtx);  // why LSFG is not in use ("" = loaded or no DLL given)
-// Refresh rate of the display: the launcher's value at start, then whatever the display switches to while the game
-// runs (set_display_hz from the activity; Android lowers or raises it on its own: log 204159 started at 120 Hz while
-// SurfaceFlinger showed the game at 60 Hz, work/sf_dump_0176.txt).
+std::string g_lsfg_error MLR_GUARDED_BY(g_cfg_mtx);
 std::atomic<float> g_display_hz{60.0f};
-std::atomic<bool> g_display_hz_live{false};  // set_display_hz came first: configure() keeps its value
+std::atomic<bool> g_display_hz_live{false};
 
 std::atomic<uint32_t> g_multiplier{0};
 std::atomic<uint32_t> g_flow_percent{50};
@@ -53,7 +50,7 @@ std::atomic<bool> g_repair{true};
 int g_logged_status = 99;
 uint64_t g_prepared_key = 0;
 bool g_chain_ready = false;
-bool g_running = false;  // frame generation was active for the previous frame
+bool g_running = false;
 uint64_t g_source_frames = 0;
 bool g_format_warned = false;
 
@@ -61,14 +58,10 @@ std::atomic<uint64_t> g_stat_frames{0};
 std::atomic<uint64_t> g_stat_generated{0};
 std::atomic<uint64_t> g_stat_left_out{0};
 
-// What the mode switch means (the log and the panel).
-const char* mode_of(bool perf) { return perf ? "performance chain" : "quality chain"; }
-
-// The engine's own lines (android/log.h priorities) into the runtime's log, under the engine's tag.
 void engine_log(int prio, const char* tag, const char* msg) {
     char full_tag[48];
     std::snprintf(full_tag, sizeof(full_tag), "MLR_FG/%s", tag ? tag : "Lsfg");
-    if (prio >= 6) {  // ANDROID_LOG_ERROR
+    if (prio >= 6) {
         MLR_LOGE(full_tag, "%s", msg);
     } else if (prio == 5) {
         MLR_LOGW(full_tag, "%s", msg);
@@ -99,7 +92,7 @@ void* open_lib(const char* name, std::string& error) {
 
 void configure_lsfg(const std::string& dll_path) {
     if (dll_path.empty()) {
-        MLR_LOGI(kTag, "Frame generation: LSFG has no Lossless.dll (launcher, GRAPHICS tab): unavailable in this run");
+        MLR_LOGI(kTag, "Frame generation: LSFG 4 has no lsfg-vk.dll (launcher, Components tab): unavailable in this run");
         return;
     }
     void* lib = nullptr;
@@ -128,15 +121,10 @@ void configure_lsfg(const std::string& dll_path) {
     }
     g_lsfg = api;
     g_lsfg.set_log(&engine_log);
-    // The translated shaders sit next to the DLL (the launcher deletes the cache when the DLL is replaced; the
-    // library also rebuilds it when it is older than the DLL).
-    const size_t slash = dll_path.find_last_of('/');
-    const std::string cache = (slash == std::string::npos ? std::string(".") : dll_path.substr(0, slash)) +
-                              "/shaders.cache";
-    g_lsfg.start(dll_path.c_str(), cache.c_str());
+    g_lsfg.start(dll_path.c_str());
     g_lsfg_armed.store(true, std::memory_order_release);
-    MLR_LOGI(kTag, "Frame generation: LSFG from %s (shader cache %s); engine: %s", dll_path.c_str(), cache.c_str(),
-             g_lsfg.reason());
+    MLR_LOGI(kTag, "Frame generation: LSFG 4 from %s (direct SPIR-V, no cache); engine: %s",
+             dll_path.c_str(), g_lsfg.reason());
 }
 
 void reset_engine() {
@@ -155,9 +143,9 @@ void configure(const Config& cfg) {
         MLR_LOGI(kTag, "Frame generation: unavailable in this run");
         return;
     }
-    MLR_LOGI(kTag, "Frame generation armed: LSFG, display %.1f Hz, multiplier x%u, flow %u%%, %s",
+    MLR_LOGI(kTag, "Frame generation armed: LSFG 4, display %.1f Hz, multiplier x%u, flow %u%% (unified chain)",
              static_cast<double>(g_display_hz.load(std::memory_order_relaxed)), g_multiplier.load(),
-             g_flow_percent.load(), mode_of(g_performance.load()));
+             g_flow_percent.load());
 }
 
 void set_live(uint32_t multiplier, uint32_t flow_percent, bool performance) {
@@ -166,11 +154,10 @@ void set_live(uint32_t multiplier, uint32_t flow_percent, bool performance) {
     if (flow_percent > 100) flow_percent = 100;
     const uint32_t pm = g_multiplier.exchange(multiplier, std::memory_order_relaxed);
     const uint32_t pf = g_flow_percent.exchange(flow_percent, std::memory_order_relaxed);
-    const bool pp = g_performance.exchange(performance, std::memory_order_relaxed);
-    if (pm != multiplier || pf != flow_percent || pp != performance) {
-        MLR_LOGI(kTag, "Frame generation settings: multiplier x%u -> x%u, flow %u%% -> %u%%, %s -> %s%s", pm, multiplier,
-                 pf, flow_percent, mode_of(pp), mode_of(performance),
-                 armed() ? "" : " (not armed: no effect in this run)");
+    g_performance.store(performance, std::memory_order_relaxed);
+    if (pm != multiplier || pf != flow_percent) {
+        MLR_LOGI(kTag, "Frame generation settings: multiplier x%u -> x%u, flow %u%% -> %u%%%s", pm, multiplier,
+                 pf, flow_percent, armed() ? "" : " (not armed: no effect in this run)");
     }
 }
 
@@ -200,24 +187,22 @@ std::string status_text() {
     char buf[320];
     if (!g_lsfg_armed.load(std::memory_order_acquire)) {
         std::lock_guard lock(g_cfg_mtx);
-        return g_lsfg_error.empty() ? "LSFG: Lossless.dll not set" : "! " + g_lsfg_error;
+        return g_lsfg_error.empty() ? "LSFG 4: lsfg-vk.dll not set" : "! " + g_lsfg_error;
     }
     const int st = g_lsfg.status();
     switch (st) {
-    case kBuilding:
-        return "Translating the LSFG shaders from Lossless.dll…";
-    case kCached:
-        return mult < 2 ? "LSFG ready to start (off)" : "LSFG: starting the engine…";
+    case kValidated:
+        return mult < 2 ? "LSFG 4 ready to start (off)" : "LSFG 4: starting the engine…";
     case kReady: {
-        if (mult < 2) return "LSFG ready (off)";
+        if (mult < 2) return "LSFG 4 ready (off)";
         const Stats s = stats();
-        std::snprintf(buf, sizeof(buf), "LSFG x%u running: %llu frames inserted over %llu game frames, %llu left out",
+        std::snprintf(buf, sizeof(buf), "LSFG 4 x%u running: %llu frames inserted over %llu game frames, %llu left out",
                       mult, static_cast<unsigned long long>(s.generated),
                       static_cast<unsigned long long>(s.game_frames), static_cast<unsigned long long>(s.left_out));
         return buf;
     }
     default:
-        std::snprintf(buf, sizeof(buf), "! LSFG: %s", g_lsfg.reason());
+        std::snprintf(buf, sizeof(buf), "! LSFG 4: %s", g_lsfg.reason());
         return buf;
     }
 }
@@ -237,16 +222,16 @@ uint32_t begin_frame(vk::VkContext* vk, uint32_t w, uint32_t h, VkFormat fmt, ui
         return 0;
     }
     int st = g_lsfg.status();
-    if (st == kCached) {
+    if (st == kValidated) {
         g_lsfg.init(vkGetInstanceProcAddr, vk->instance(), vk->physical_device(), vk->device());
         st = g_lsfg.status();
     }
     if (st != g_logged_status) {
         g_logged_status = st;
         if (st < 0) {
-            MLR_LOGE(kTag, "Frame generation unavailable: LSFG %s", g_lsfg.reason());
+            MLR_LOGE(kTag, "Frame generation unavailable: LSFG 4 %s", g_lsfg.reason());
         } else {
-            MLR_LOGI(kTag, "Frame generation: LSFG %s", g_lsfg.reason());
+            MLR_LOGI(kTag, "Frame generation: LSFG 4 %s", g_lsfg.reason());
         }
     }
     if (st != kReady) return 0;
@@ -259,45 +244,41 @@ uint32_t begin_frame(vk::VkContext* vk, uint32_t w, uint32_t h, VkFormat fmt, ui
         return 0;
     }
     const uint32_t flow = g_flow_percent.load(std::memory_order_relaxed);
-    const bool perf = g_performance.load(std::memory_order_relaxed);
     const bool fix = repair();
-    // A new display rate is part of the key: the engine's pacer plans against it (one chain rebuild per switch).
     const float hz_now = g_display_hz.load(std::memory_order_relaxed);
+    // LSFG 4 uses a single unified shader chain, so mode (perf/quality) does not affect the prepared key.
     const uint64_t key = static_cast<uint64_t>(w) | (static_cast<uint64_t>(h) << 16) |
                          (static_cast<uint64_t>(fmt & 0xFF) << 32) | (static_cast<uint64_t>(mult) << 40) |
-                         (static_cast<uint64_t>(flow) << 44) | (static_cast<uint64_t>(perf ? 1 : 0) << 52) |
+                         (static_cast<uint64_t>(flow) << 44) |
                          (static_cast<uint64_t>(static_cast<uint32_t>(hz_now + 0.5f) & 0x3FF) << 53) |
                          (static_cast<uint64_t>(fix ? 1 : 0) << 63);
     if (key != g_prepared_key) {
-        // A new size or setting rebuilds the chain's images after vkDeviceWaitIdle (inside the bridge's prepare): no
-        // other thread may use the queue meanwhile.
         int ok = 0;
         {
             std::lock_guard qlock(vk->queue_mutex());
             g_lsfg.set_settle(fix ? 1 : 0);
-            ok = g_lsfg.prepare(w, h, fmt, mult, hz_now, static_cast<float>(flow) / 100.0f, perf ? 1 : 0);
+            ok = g_lsfg.prepare(w, h, fmt, mult, hz_now, static_cast<float>(flow) / 100.0f, /*performance=*/1);
         }
         if (!ok) {
             g_prepared_key = 0;
             if (g_lsfg.status() != g_logged_status) {
                 g_logged_status = g_lsfg.status();
-                MLR_LOGE(kTag, "Frame generation unavailable: LSFG %s", g_lsfg.reason());
+                MLR_LOGE(kTag, "Frame generation unavailable: LSFG 4 %s", g_lsfg.reason());
             }
             return 0;
         }
         g_prepared_key = key;
         g_source_frames = 0;
-        MLR_LOGI(kTag, "Frame generation: LSFG chain for %ux%u (VkFormat %d), x%u, flow %u%%, %s%s, display %.1f Hz", w, h,
-                 static_cast<int>(fmt), mult, flow, mode_of(perf), fix ? ", repaired" : "", static_cast<double>(hz_now));
+        MLR_LOGI(kTag, "Frame generation: LSFG 4 chain for %ux%u (VkFormat %d), x%u, flow %u%%%s, display %.1f Hz",
+                 w, h, static_cast<int>(fmt), mult, flow, fix ? ", repaired" : "", static_cast<double>(hz_now));
     }
     if (!g_running) {
         g_running = true;
-        reset_engine();  // a chain that comes back starts with an empty history
-        MLR_LOGI(kTag, "Frame generation on: LSFG x%u", mult);
+        reset_engine();
+        MLR_LOGI(kTag, "Frame generation on: LSFG 4 x%u", mult);
     }
     g_chain_ready = true;
     const uint32_t want = mult - 1 < capacity ? mult - 1 : capacity;
-    // 0 while the engine's history and pacer fill (the first frames after a start, a resize or a pause).
     ++g_source_frames;
     return g_lsfg.plan(want, g_source_frames);
 }
@@ -339,7 +320,6 @@ void reset_history() {
 }
 
 void forget_targets() {
-    // lsfgb_reset also drops the views the engine bound for its targets.
     reset_engine();
 }
 

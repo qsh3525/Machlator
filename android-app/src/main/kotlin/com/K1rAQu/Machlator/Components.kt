@@ -27,7 +27,7 @@ object Components {
         "PanVK (zenithblue)" to "https://github.com/zenithblue-oss/panvk-kbase-android/releases",
     )
 
-    fun lsfgDll(ctx: Context): File = File(GameLibrary.sharedLsfgDir(ctx), "Lossless.dll")
+    fun lsfgDll(ctx: Context): File = File(GameLibrary.sharedLsfgDir(ctx), "lsfg-vk.dll")
 
     fun displayName(ctx: Context, uri: Uri): String {
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -133,7 +133,7 @@ object Components {
         Thread {
             val result = runCatching {
                 val dir = GameLibrary.sharedLsfgDir(activity).apply { mkdirs() }
-                val tmp = File(dir, "Lossless.dll.tmp")
+                val tmp = File(dir, "lsfg-vk.dll.tmp")
                 activity.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } }
                     ?: error(str(R.string.the_file_cannot_be_opened))
                 val head = ByteArray(2)
@@ -144,7 +144,8 @@ object Components {
                 }
                 val target = lsfgDll(activity)
                 target.delete()
-                // The translated shaders belong to the previous file.
+                // Remove any leftover legacy Lossless.dll / shader cache files.
+                File(dir, "Lossless.dll").delete()
                 File(dir, "shaders.cache").delete()
                 if (!tmp.renameTo(target)) error(str(R.string.could_not_save_the_file))
                 target.length()
@@ -155,7 +156,7 @@ object Components {
                     Toast.makeText(activity, str(R.string.installed_2, name, sizeText(size)),
                         Toast.LENGTH_LONG).show()
                 }.onFailure { e ->
-                    AlertDialog.Builder(activity).setTitle("Lossless.dll").setMessage("$name: ${e.message}")
+                    AlertDialog.Builder(activity).setTitle("lsfg-vk.dll").setMessage("$name: ${e.message}")
                         .setPositiveButton(str(android.R.string.ok), null).show()
                 }
                 then()

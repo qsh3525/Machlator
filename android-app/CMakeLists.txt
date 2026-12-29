@@ -219,53 +219,26 @@ target_compile_options(mlr_vkhook PRIVATE -fno-exceptions -fno-rtti -fvisibility
 target_link_options(mlr_vkhook PRIVATE -nostdlib++ -Wl,-z,global)
 target_link_libraries(mlr_vkhook PRIVATE dl log)
 
-# LSFG frame generation, a library of its own (runtime/third_party/README.md): an Android port of the Lossless
-# Scaling 3.1 shader chain (GPL-3.0) and DXVK's DXBC -> SPIR-V translator (zlib) that turns the shaders of the player's
-# own Lossless.dll into Vulkan shaders. libmachlator.so does not link it: graphics/framegen/lsfg_host.cpp opens it with
-# dlopen only when the launcher passed a Lossless.dll, and talks to it through the C functions of lsfg_bridge.h.
+# LSFG 4 / v3.3 frame generation, a library of its own (runtime/third_party/README.md): Eden's refactored LSFG 4
+# shader chain (GPL-3.0) loading SPIR-V modules directly from the player's own lsfg-vk.dll (no DXBC translation,
+# no shader cache). libmachlator.so does not link it: graphics/framegen/lsfg_host.cpp opens it with dlopen only when
+# the launcher passed an lsfg-vk.dll, and talks to it through the C functions of lsfg_bridge.h.
 add_library(mlr_lsfg SHARED
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_alpha.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_beta.cpp"
     "${RUNTIME_DIR}/third_party/lsfg/lsfg_bridge.cpp"
     "${RUNTIME_DIR}/third_party/lsfg/lsfg_chain.cpp"
     "${RUNTIME_DIR}/third_party/lsfg/lsfg_common.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_delta.cpp"
     "${RUNTIME_DIR}/third_party/lsfg/lsfg_dll.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_dxbc.cpp"
     "${RUNTIME_DIR}/third_party/lsfg/lsfg_engine.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_gamma.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_generate.cpp"
     "${RUNTIME_DIR}/third_party/lsfg/lsfg_governor.cpp"
-    "${RUNTIME_DIR}/third_party/lsfg/lsfg_mipmaps.cpp"
     "${RUNTIME_DIR}/third_party/lsfg/lsfg_pacer.cpp"
     "${RUNTIME_DIR}/third_party/lsfg/lsfg_probe.cpp"
     "${RUNTIME_DIR}/third_party/lsfg/lsfg_settle.cpp"
     "${RUNTIME_DIR}/third_party/lsfg/lsfg_shaders.cpp"
     "${RUNTIME_DIR}/third_party/lsfg/lsfg_vkd.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_analysis.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_chunk_isgn.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_chunk_shex.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_common.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_compiler.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_decoder.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_defs.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_header.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_module.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_names.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_reader.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/dxbc/dxbc_util.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/spirv/spirv_code_buffer.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/spirv/spirv_module.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/util/util_log.cpp"
-    "${RUNTIME_DIR}/third_party/dxbc/src/util/util_string.cpp"
 )
 set_target_properties(mlr_lsfg PROPERTIES CXX_STANDARD 17)
 target_include_directories(mlr_lsfg PRIVATE
-    "${RUNTIME_DIR}/third_party/lsfg"
-    "${RUNTIME_DIR}/third_party/dxbc/include/dxbc"
-    "${RUNTIME_DIR}/third_party/dxbc/include/spirv"
-    "${RUNTIME_DIR}/third_party/dxbc/include/util"
-    "${RUNTIME_DIR}/third_party/dxbc/include/dxvk")
+    "${RUNTIME_DIR}/third_party/lsfg")
 # Third-party code as it came (-w); only the lsfgb_* functions are exported. The engine's logcat lines are redirected
 # into the runtime's log by lsfg_log_redirect.h.
 target_compile_options(mlr_lsfg PRIVATE -fexceptions -frtti -fvisibility=hidden -w -DNDEBUG -DVK_NO_PROTOTYPES=1

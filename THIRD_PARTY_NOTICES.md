@@ -15,14 +15,13 @@ The APK carries these texts under `assets/licenses/`:
 | `LICENSE.txt` | `LICENSE` |
 | `THIRD_PARTY_NOTICES.md` | this file |
 | `GPL-3.0.txt` | `runtime/third_party/lsfg/LICENSE` |
-| `DXVK-zlib.txt` | `runtime/third_party/dxbc/LICENSE.md` |
 | `AMD-FidelityFX-MIT.txt` | `runtime/third_party/fsr3/LICENSE.txt` |
 | `AMD-FidelityFX-SDK-MIT.txt` | `runtime/third_party/fsr4lite/AMD-FidelityFX-SDK-MIT.txt` |
 | `Kotlin-Apache-2.0.txt`, `Kotlin-NOTICE.txt` | `license/LICENSE.txt` and `license/NOTICE.txt` of the Kotlin compiler used for the build; the first is also the text of the Apache License for the other components under it |
 | `Steam-LIBRARIES.txt`, `Steam-*.txt` | the list in `tools/steam_libs.py` (`NOTICE`) and the licence / notice files found inside those libraries |
 
-Not part of this project, and never in the repository or the APK: the files of any game, the `Lossless.dll` of
-Lossless Scaling, Valve's Steam client, Qualcomm's QNN runtime, Arm's NFRU network, and any GPU driver the user installs. The
+Not part of this project, and never in the repository or the APK: the files of any game, the `lsfg-vk.dll` of
+Lossless Scaling / lsfg-vk, Valve's Steam client, Qualcomm's QNN runtime, Arm's NFRU network, and any GPU driver the user installs. The
 user supplies these (the Steam client is downloaded on the phone from Valve's servers; the QNN runtime, with which FSR 4 Lite
 and NFRU use the phone's NPU, from Maven Central, where Qualcomm publishes it under the Qualcomm AI Hub Model License, once the
 user has accepted that licence; the NFRU network from Arm's page on Hugging Face, under the Arm AI Model Community License, in
@@ -33,9 +32,7 @@ runtime and Darwin interfaces that the runtime provides are written from scratch
 
 | Component | Licence | Where | In the APK |
 |---|---|---|---|
-| LSFG frame-generation engine | GPL-3.0 | `runtime/third_party/lsfg/` | yes, as the separate `libmlr_lsfg.so` |
-| DXVK DXBC → SPIR-V translator 2.6.2 | zlib | `runtime/third_party/dxbc/` | yes, inside `libmlr_lsfg.so` |
-| Khronos SPIR-V headers (`spirv.hpp`, `GLSL.std.450.h`) | Khronos (MIT-style) | `runtime/third_party/dxbc/include/spirv/thirdparty/` | compiled in |
+| LSFG 4 / v3.3 frame-generation engine | GPL-3.0 | `runtime/third_party/lsfg/` | yes, as the separate `libmlr_lsfg.so` |
 | AMD FidelityFX Super Resolution 1 (EASU, RCAS) | MIT | `runtime/graphics/metal/shaders/mtlfx_rcas.comp`, `fsr1_easu.frag`, `fsr1_rcas.frag` | yes, as SPIR-V inside `libmachlator.so` |
 | Qualcomm Snapdragon Game Super Resolution 1 and 2 | BSD-3-Clause | `runtime/graphics/metal/shaders/sgsr1.frag`, `sgsr2_convert.comp`, `sgsr2_upscale.comp` | yes, as SPIR-V inside `libmachlator.so` |
 | AMD FidelityFX Super Resolution 3.1: upscaler, frame interpolation, optical flow (FidelityFX SDK 1.1.4) | MIT | `runtime/third_party/fsr3/` | yes, as SPIR-V inside `libmachlator.so` |
@@ -55,69 +52,20 @@ runtime and Darwin interfaces that the runtime provides are written from scratch
 
 ---
 
-## LSFG frame-generation engine: GPL-3.0
+## LSFG 4 / v3.3 frame-generation engine: GPL-3.0
 
 - Where: `runtime/third_party/lsfg/`. It is built into its own library, `libmlr_lsfg.so`. The runtime (`libmachlator.so`)
-  does not link against it. It loads the library with `dlopen` only when the user has chosen a `Lossless.dll`, and
+  does not link against it. It loads the library with `dlopen` only when the user has chosen an `lsfg-vk.dll`, and
   talks to it only through the C functions in `lsfg_bridge.h`.
-- Origin: taken from Bannerlator (<https://github.com/The412Banner/bannerlator>, GPL-3.0,
-  `app/src/main/cpp/winlator/lsfg`), which ported it from WinNative; the port is credited to Camille LaVey / the Eden
-  Emulator Project and follows lsfg-vk. `runtime/third_party/README.md` lists the changes made here.
+- Origin: refactored from Eden Emulator Project's LSFG 4 implementation (`refactor-lsfg`, Camille LaVey / Eden Emulator
+  Project, following lsfg-vk; previously ported from Bannerlator / WinNative). `runtime/third_party/README.md` lists the
+  changes made here.
 - Licence: GNU General Public License, version 3. The full text is in `runtime/third_party/lsfg/LICENSE`,
   and in the APK as `assets/licenses/GPL-3.0.txt`.
 - Source: the complete source of `libmlr_lsfg.so`, and the build script that produces it (`tools/build_apk.py`,
   `build_lsfg`), are in this repository.
-- The Lossless Scaling shaders are not included. They are read at run time from the user's own copy of `Lossless.dll`
-  (Lossless Scaling on Steam, app 993090).
-
-## DXVK DXBC → SPIR-V translator: zlib
-
-- Where: `runtime/third_party/dxbc/`. This is DXVK's shader translator (v2.6.2), split out into a standalone library
-  (the repository it was taken from says: "This GitHub repo hosts the files for running DXVK's shader translation
-  independently of DXVK"). The LSFG engine uses it to translate the shaders in `Lossless.dll`.
-- Original project: DXVK, <https://github.com/doitsujin/dxvk>.
-- Changes: none to the sources (only a `.gitignore` was removed).
-
-```
-                  Copyright (c) 2017 Philip Rebohle
-                  Copyright (c) 2019 Joshua Ashton
-                  Copyright (c) 2019 Robin Kertels
-                  Copyright (c) 2023 Jeffrey Ellison
-
-                          zlib/libpng license
-
-This software is provided 'as-is', without any express or implied
-warranty. In no event will the authors be held liable for any damages
-arising from the use of this software.
-
-Permission is granted to anyone to use this software for any purpose,
-including commercial applications, and to alter it and redistribute it
-freely, subject to the following restrictions:
-
-– The origin of this software must not be misrepresented; you must not
-  claim that you wrote the original software. If you use this software
-  in a product, an acknowledgment in the product documentation would be
-  appreciated but is not required.
-
-– Altered source versions must be plainly marked as such, and must not
-  be misrepresented as being the original software.
-
-– This notice may not be removed or altered from any source distribution.
-```
-
-## Khronos SPIR-V headers
-
-- Where: `runtime/third_party/dxbc/include/spirv/thirdparty/spirv.hpp` and `GLSL.std.450.h`, shipped with the DXVK
-  translator above.
-
-```
-Copyright (c) 2014-2024 The Khronos Group Inc.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and/or associated documentation files (the "Materials"),
-to deal in the Materials without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, sublicense,
-and/or sell copies of the Materials, and to permit persons to whom the
+- The LSFG 4 SPIR-V shaders are not included. They are read directly at run time from the user's own copy of
+  `lsfg-vk.dll` (no DXBC translation and no shader cache are used).
 Materials are furnished to do so, subject to the following conditions:
 
 The above copyright notice and this permission notice shall be included in

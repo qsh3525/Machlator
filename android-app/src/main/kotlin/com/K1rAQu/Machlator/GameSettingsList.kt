@@ -242,8 +242,7 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
             live.lsfgMultiplier = LiveSettings.LSFG_MULTIPLIERS[it]
             live.frameGen = live.lsfgMultiplier
         }
-        choice("fgm", str(R.string.lsfg_mode), "", listOf(str(R.string.performance_2), str(R.string.quality)), 0,
-            { if (live.fgPerformance) 0 else 1 }, { lsfg() }) { live.fgPerformance = it == 0 }
+        // LSFG 4 (lsfg-vk.dll) uses a single unified shader network, so no performance/quality mode toggle is shown.
         choice("fgf", str(R.string.motion_field_resolution), str(R.string.lower_is_faster_higher_follows_fine), LiveSettings.FG_FLOW_VALUES.map { "$it %" },
             LiveSettings.FG_FLOW_VALUES.indexOf(50), { LiveSettings.FG_FLOW_VALUES.indexOf(live.fgFlow).coerceAtLeast(0) }, { lsfg() }) {
             live.fgFlow = LiveSettings.FG_FLOW_VALUES[it]

@@ -274,7 +274,7 @@
     <string name="checking_whether_there_is_an_arm64">Перевіряю, чи є версія для arm64…</string>
     <string name="choose_a_file">Вибрати файл</string>
     <string name="choose_a_folder">Вибрати папку</string>
-    <string name="choose_lossless_dll">Вибрати Lossless.dll</string>
+    <string name="choose_lossless_dll">Вибрати lsfg-vk.dll</string>
     <string name="chord">Комбінація</string>
     <string name="chord_all_together">Комбінація: разом</string>
     <string name="chosen_n">Вибрано: %1$d</string>
@@ -403,7 +403,7 @@
     <string name="delete_files">Видалити файли</string>
     <string name="delete_game_note">З бібліотеки або разом із файлами</string>
     <string name="delete_layout_question">Видалити «%1$s»?</string>
-    <string name="delete_lossless_dll">Видалити Lossless.dll?</string>
+    <string name="delete_lossless_dll">Видалити lsfg-vk.dll?</string>
     <string name="delete_machlator_s_settings_and_shader">Видалити налаштування і кеш шейдерів Machlator для неї</string>
     <string name="delete_saves_too">Видалити і збереження</string>
     <string name="delete_the_driver">Видалити драйвер?</string>
@@ -564,7 +564,7 @@
     <string name="frame_probe">Знімок кадру</string>
     <string name="frames_between_the_game_s_own">Кадри між кадрами гри: плавніше, але відгук пізніше на один кадр.</string>
     <string name="frames_go_to_the_screen_without">Кадри йдуть на екран, не чекаючи його оновлення (без vsync, без розривів).</string>
-    <string name="frames_inserted_between_the_game_s">Вставні кадри між кадрами гри, одним із цих рушіїв. LSFG (Lossless Scaling 3.1): шейдери беруться з вашого файлу Lossless.dll (папка встановленої в Steam програми Lossless Scaling), до застосунку він не входить. FSR 3.1 (AMD): вбудований, файл не потрібен, але працює лише поки гра масштабує картинку через MetalFX (звідти беруться вектори руху).</string>
+    <string name="frames_inserted_between_the_game_s">Вставні кадри між кадрами гри, одним із цих рушіїв. LSFG (LSFG 4 (v3.3)): шейдери беруться з вашого файлу lsfg-vk.dll (папка встановленої в Steam програми Lossless Scaling), до застосунку він не входить. FSR 3.1 (AMD): вбудований, файл не потрібен, але працює лише поки гра масштабує картинку через MetalFX (звідти беруться вектори руху).</string>
     <string name="free">"Вільно: "</string>
     <string name="free_2">" · вільно: "</string>
     <string name="free_and_open_source_machlator_contains">Безкоштовно, з відкритим вихідним кодом. У Machlator немає файлів ігор: ви граєте у свої копії ігор.</string>
@@ -976,17 +976,17 @@
     <string name="looking_at_valve_s_server">Дивлюся сервер Valve…</string>
     <string name="looking_for_games">Шукаю ігри</string>
     <string name="looking_for_games_that_run_here">Шукаю ігри, які тут запустяться: %1$s із %2$s…</string>
-    <string name="lossless_dll_handed_over">Lossless.dll передано</string>
-    <string name="lossless_dll_is_installed_in_components">Lossless.dll встановлюється в «Компонентах»</string>
-    <string name="lossless_dll_not_chosen_frame_generation">Lossless.dll не вибрано — генерація кадрів (LSFG) недоступна</string>
+    <string name="lossless_dll_handed_over">lsfg-vk.dll передано</string>
+    <string name="lossless_dll_is_installed_in_components">lsfg-vk.dll встановлюється в «Компонентах»</string>
+    <string name="lossless_dll_not_chosen_frame_generation">lsfg-vk.dll не вибрано — генерація кадрів (LSFG) недоступна</string>
     <string name="low_latency">Низька затримка (Low latency)</string>
     <string name="low_latency_2">Низька затримка</string>
     <string name="lower_is_faster_higher_follows_fine">Нижче — швидше, вище — точніший дрібний рух.</string>
-    <string name="lsfg_lossless_scaling_3_1_inserts">LSFG (Lossless Scaling 3.1) вставляє кадри між кадрами гри. Шейдери беруться з вашого файлу Lossless.dll із папки програми Lossless Scaling, встановленої в Steam; до застосунку він не входить.</string>
+    <string name="lsfg_lossless_scaling_3_1_inserts">LSFG (LSFG 4 (v3.3)) вставляє кадри між кадрами гри. Шейдери беруться з вашого файлу lsfg-vk.dll із папки програми Lossless Scaling, встановленої в Steam; до застосунку він не входить.</string>
     <string name="lsfg_mode">Режим LSFG</string>
     <string name="lsfg_multiplier">Множник LSFG</string>
-    <string name="lsfg_needs_a_lossless_dll_chosen">Для LSFG потрібен Lossless.dll, вибраний у лаунчері («Компоненти») до запуску гри</string>
-    <string name="lsfg_needs_a_lossless_dll_chosen_2">Для LSFG потрібен Lossless.dll, вибраний у лаунчері до запуску гри</string>
+    <string name="lsfg_needs_a_lossless_dll_chosen">Для LSFG потрібен lsfg-vk.dll, вибраний у лаунчері («Компоненти») до запуску гри</string>
+    <string name="lsfg_needs_a_lossless_dll_chosen_2">Для LSFG потрібен lsfg-vk.dll, вибраний у лаунчері до запуску гри</string>
     <string name="mac_games_built_for_apple_silicon">Mac-ігри для Apple Silicon на вашому телефоні, без емуляції процесора.</string>
     <string name="mac_s_network_address">Мережева адреса Mac</string>
     <string name="machlator_host_on_the_pc_and">Machlator Host на ПК і цей застосунок різних версій. Оновіть обидва.</string>
@@ -1089,7 +1089,7 @@
     <string name="no_limit">Без ліміту</string>
     <string name="no_logs_to_delete">Видаляти нічого</string>
     <string name="no_logs_yet">Логів поки немає</string>
-    <string name="no_lossless_dll">немає Lossless.dll</string>
+    <string name="no_lossless_dll">немає lsfg-vk.dll</string>
     <string name="no_meta_json_and_no_so">немає meta.json і немає .so з «vulkan» у назві</string>
     <string name="no_npu">", без NPU: "</string>
     <string name="no_pc_answered_is_machlator_host">Жоден ПК не відповів. Чи запущено Machlator Host? Якщо мережа не пропускає широкомовні запити, введіть адресу нижче.</string>
@@ -1745,7 +1745,7 @@
     <string name="this_image_holds_an_apfs_volume">У цьому образі том APFS. Читання APFS нове, тому образ не чіпається: грі потрібно %1$s вільного місця. Якщо гра потім не запуститься, образ залишиться цілим.</string>
     <string name="this_is_not_a_dmg_image">Це не образ .dmg, або його скопійовано не до кінця: у файлі немає його останньої частини. Порівняйте розмір із початковим файлом і скопіюйте заново; від комп\'ютера від\'єднуйте накопичувач через «Безпечне вилучення».</string>
     <string name="this_is_not_an_archive_the">Це не архів, який застосунок уміє читати: потрібен .tzst, .tar, .tar.gz, .tar.xz, .zip або .aar.</string>
-    <string name="this_is_not_lossless_dll_no">це не Lossless.dll (немає заголовка MZ або файл замалий)</string>
+    <string name="this_is_not_lossless_dll_no">це не lsfg-vk.dll (немає заголовка MZ або файл замалий)</string>
     <string name="this_name_is_reserved_for_caches">Цю назву зайнято під кеші, логи або дані входу: %1$s</string>
     <string name="this_phone">" · цей телефон"</string>
     <string name="this_run">Цей запуск</string>
@@ -1877,7 +1877,7 @@
     <string name="without_pipeline_precaching">Без передкомпіляції конвеєрів</string>
     <string name="without_steam_the_game_starts_offline">Без Steam гра запуститься офлайн: без досягнень, друзів і мережевої гри.</string>
     <string name="works_under_suspicion">працює, під підозрою</string>
-    <string name="works_when_graphics_frame_generation_metalfx">Працює, коли в грі вибрано Графіка → Генерація кадрів → MetalFX. Кадр будується без інтерфейсу — між двома справжніми, показується перед новим (як у MetalFX); інтерфейс гра малює поверх сама. MetalFX: як задумано в грі — за векторами руху гри (з апскейлером MetalFX) і глибиною, без них за камерою. «Камера»: лише за рухом камери (рухомі об\'єкти стоять). LSFG: на кадрі без інтерфейсу (потрібен Lossless.dll); множник вище можна залишити вимкненим. FSR 3.1: генерація кадрів AMD на кадрі без інтерфейсу, за векторами й глибиною гри плюс оптичний потік (з апскейлером MetalFX; інакше як MetalFX). Перемикається і в грі.</string>
+    <string name="works_when_graphics_frame_generation_metalfx">Працює, коли в грі вибрано Графіка → Генерація кадрів → MetalFX. Кадр будується без інтерфейсу — між двома справжніми, показується перед новим (як у MetalFX); інтерфейс гра малює поверх сама. MetalFX: як задумано в грі — за векторами руху гри (з апскейлером MetalFX) і глибиною, без них за камерою. «Камера»: лише за рухом камери (рухомі об\'єкти стоять). LSFG: на кадрі без інтерфейсу (потрібен lsfg-vk.dll); множник вище можна залишити вимкненим. FSR 3.1: генерація кадрів AMD на кадрі без інтерфейсу, за векторами й глибиною гри плюс оптичний потік (з апскейлером MetalFX; інакше як MetalFX). Перемикається і в грі.</string>
     <string name="works_when_metalfx_is_the_upscaler">Працює, коли в графіці гри вибрано апскейлер MetalFX; зараз не використовується.</string>
     <string name="writes_to_the_log_every_10">Кожні 10 секунд пише в лог, які функції гри, драйвера і Machlator займають процесор, по потоках. Пограйте в одному місці близько хвилини і надішліть лог. Забирає кілька відсотків процесора.</string>
     <string name="writes_what_every_pass_of_the">Записує в лог, що намалював і прочитав кожен прохід наступного кадру (рядки PROBE / PROBETEX): для чорної чи зламаної картинки. Панель закриється, картинка на кілька секунд пригальмує.</string>

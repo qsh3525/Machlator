@@ -1,7 +1,7 @@
 // See lsfg_vkd.h. Fills the chain's dispatch from the renderer's own table.
 
 #include "lsfg_vkd.h"
-#include "lsfg_host_table.h"   // (Bannerlator: ../VulkanRendererContext.h)
+#include "lsfg_host_table.h"
 
 #include <android/log.h>
 
@@ -32,6 +32,7 @@ bool lsfgVkdInit(const VkTable& table) {
     COPY(CmdCopyImage);
     COPY(CmdDispatch);
     COPY(CmdPipelineBarrier);
+    COPY(CmdPushConstants);
     COPY(CreateBuffer);
     COPY(CreateComputePipelines);
     COPY(CreateDescriptorPool);

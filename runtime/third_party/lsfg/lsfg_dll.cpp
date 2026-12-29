@@ -1,778 +1,474 @@
-// See lsfg_dll.h. PE resource walk + on-device SPIR-V cache for the Lossless
-// Scaling frame-generation chain.
-//
-// Derived from WinNative's lsfg_dll.c (GPL-3.0-or-later), LSFG port credited to
-// Camille LaVey / the Eden Emulator Project, following upstream lsfg-vk
-// (PancakeTAS). Bannerlator is GPL-3.0.
+// See lsfg_dll.h.
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "lsfg_dll.h"
-#include "lsfg_dxbc.h"
 
-#include <android/log.h>
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <algorithm>
-#include <cstdio>
-#include <cstring>
-#include <iterator>
-#include <map>
-#include <set>
-#include <utility>
-
-#define LOG_TAG "LsfgDll"
-#define LSFG_LOGI(...) __android_log_print(ANDROID_LOG_INFO,  LOG_TAG, __VA_ARGS__)
-#define LSFG_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
-
 namespace lsfg {
 namespace {
 
-// ---- PE constants ---------------------------------------------------------
-constexpr uint16_t kDosMagic       = 0x5A4Du;   // "MZ"
-constexpr uint32_t kPeSignature    = 0x00004550u; // "PE\0\0"
-constexpr uint16_t kPe32Magic      = 0x010Bu;
-constexpr uint16_t kPe32PlusMagic  = 0x020Bu;
+constexpr uint16_t DOS_MAGIC = 0x5A4Du;
+constexpr uint32_t PE_SIGNATURE = 0x00004550u;
+constexpr uint16_t PE32_MAGIC = 0x010Bu;
+constexpr uint16_t PE32_PLUS_MAGIC = 0x020Bu;
 
-constexpr size_t kDosLfanewOffset        = 0x3Cu;
-constexpr size_t kCoffHeaderSize         = 20u;
-constexpr size_t kOptionalHeaderSizeOff  = 16u;
-constexpr size_t kDataDirectoryEntrySize = 8u;
-constexpr size_t kDataDirectoryOffPe32   = 96u;
-constexpr size_t kDataDirectoryOffPe32P  = 112u;
-constexpr size_t kResourceDirectoryIndex = 2u;
-constexpr size_t kSectionHeaderSize      = 40u;
+constexpr size_t DOS_LFANEW_OFFSET = 0x3Cu;
+constexpr size_t COFF_HEADER_SIZE = 20u;
+constexpr size_t OPTIONAL_HEADER_SIZE_OFFSET = 16u;
+constexpr size_t SECTION_HEADER_SIZE = 40u;
+constexpr size_t DATA_DIRECTORY_ENTRY_SIZE = 8u;
+constexpr size_t DATA_DIRECTORY_OFFSET_PE32 = 96u;
+constexpr size_t DATA_DIRECTORY_OFFSET_PE32_PLUS = 112u;
+constexpr size_t DATA_DIRECTORY_COUNT_OFFSET_PE32 = 92u;
+constexpr size_t DATA_DIRECTORY_COUNT_OFFSET_PE32_PLUS = 108u;
+constexpr size_t RESOURCE_DATA_DIRECTORY_INDEX = 2u;
 
-constexpr size_t   kResourceDirectorySize   = 16u;
-constexpr size_t   kResourceNamedCountOff   = 12u;
-constexpr size_t   kResourceIdCountOff      = 14u;
-constexpr size_t   kResourceEntrySize       = 8u;
-constexpr uint32_t kResourceSubdirectoryBit = 0x80000000u;
-constexpr uint32_t kResourceTypeRcData      = 10u;
+constexpr size_t RESOURCE_DIRECTORY_SIZE = 16u;
+constexpr size_t RESOURCE_NAMED_COUNT_OFFSET = 12u;
+constexpr size_t RESOURCE_ID_COUNT_OFFSET = 14u;
+constexpr size_t RESOURCE_ENTRY_SIZE = 8u;
+constexpr uint32_t RESOURCE_SUBDIRECTORY_FLAG = 0x80000000u;
+constexpr uint32_t RESOURCE_TYPE_RCDATA = 10u;
 
-// ---- SPIR-V constants -----------------------------------------------------
-constexpr uint32_t kSpirvMagic          = 0x07230203u;
-constexpr size_t   kSpirvHeaderWords    = 5u;
-constexpr uint32_t kSpirvWordCountShift = 16u;
-constexpr uint32_t kSpirvOpcodeMask     = 0xFFFFu;
-constexpr uint32_t kSpirvOpFunction     = 54u;
-constexpr uint32_t kSpirvOpDecorate     = 71u;
-constexpr uint32_t kDecorationBinding       = 33u;
-constexpr uint32_t kDecorationDescriptorSet = 34u;
-constexpr size_t   kDecorationLiteralWord   = 3u;
+constexpr uint16_t MAX_SECTIONS = 128u;
+constexpr uint32_t MAX_RESOURCE_ENTRIES = 4096u;
 
-constexpr uint32_t kVariantFp16Offset = 49u;
-constexpr uint32_t kVariantFp32Offset = 98u;
+constexpr uint32_t SPIRV_MAGIC = 0x07230203u;
+constexpr uint32_t DXBC_MAGIC = 0x43425844u; // 'DXBC'
+constexpr size_t SPIRV_HEADER_BYTES = 5u * sizeof(uint32_t);
+constexpr uint32_t SPIRV_VERSION_MIN = 0x00010000u;
+constexpr uint32_t SPIRV_VERSION_MAX = 0x00010600u;
 
-constexpr uint32_t kMaxResourceId = 512u;
-constexpr size_t   kMaxSpirvWords = 16u * 1024u * 1024u;
+// Legacy LSFG 3.1 (Lossless.dll) DXBC resource IDs used only for explicit detection.
+constexpr std::array<uint32_t, 3> LEGACY_DXBC_PROBE_IDS{255u, 256u, 280u};
 
-constexpr uint32_t kCacheMagic   = 0x4C534642u;  // "BFSL" little-endian
-constexpr uint32_t kCacheVersion = 2u;   // 2: both chains (48 modules); a version-1 cache (performance only) is translated again
+struct ByteSpan {
+    const uint8_t* data = nullptr;
+    size_t size = 0;
 
-struct CacheHeader {
-    uint32_t magic;
-    uint32_t version;
-    uint64_t sourceSize;
-    uint64_t sourceHash;
-    uint32_t moduleCount;
-    uint32_t variant;
+    bool valid() const { return data != nullptr && size > 0; }
 };
 
-struct PeSection {
-    uint32_t virtualAddress = 0;
-    uint32_t virtualSize    = 0;
-    uint32_t rawAddress     = 0;
-    uint32_t rawSize        = 0;
+struct Section {
+    uint32_t virtual_address = 0;
+    uint32_t virtual_size = 0;
+    uint32_t raw_address = 0;
+    uint32_t raw_size = 0;
 };
 
-// Read-only mapping of the DLL. Closes itself; the DLL is never executed.
-class PeImage {
+struct ResourceEntry {
+    uint32_t id = 0;
+    uint32_t offset = 0;
+    bool is_directory = false;
+    bool is_named = false;
+};
+
+class MappedFile {
 public:
-    ~PeImage() { close(); }
+    MappedFile() = default;
+    ~MappedFile() { close(); }
 
-    bool open(const std::string& path) {
+    MappedFile(const MappedFile&) = delete;
+    MappedFile& operator=(const MappedFile&) = delete;
+
+    DllStatus open(const std::string& path) {
         fd_ = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-        if (fd_ < 0) return false;
-        struct stat info{};
-        if (fstat(fd_, &info) != 0 || info.st_size <= 0) { close(); return false; }
-        size_ = (size_t)info.st_size;
-        void* m = mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd_, 0);
-        if (m == MAP_FAILED) { close(); return false; }
-        data_ = (const uint8_t*)m;
-        return true;
+        if (fd_ < 0) {
+            return (errno == ENOENT || errno == ENOTDIR) ? DllStatus::NotInstalled
+                                                        : DllStatus::UnreadableFile;
+        }
+        struct stat st{};
+        if (::fstat(fd_, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) {
+            close();
+            return DllStatus::UnreadableFile;
+        }
+        size_ = static_cast<size_t>(st.st_size);
+        void* p = ::mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd_, 0);
+        if (p == MAP_FAILED) {
+            size_ = 0;
+            close();
+            return DllStatus::UnreadableFile;
+        }
+        data_ = static_cast<const uint8_t*>(p);
+        return DllStatus::Ok;
     }
 
+    ByteSpan span() const { return ByteSpan{data_, size_}; }
+
+private:
     void close() {
-        if (data_) { munmap((void*)data_, size_); data_ = nullptr; }
-        if (fd_ >= 0) { ::close(fd_); fd_ = -1; }
+        if (data_ && size_) {
+            ::munmap(const_cast<uint8_t*>(data_), size_);
+        }
+        data_ = nullptr;
         size_ = 0;
-        sections_.clear();
-    }
-
-    const uint8_t* data() const { return data_; }
-    size_t size() const { return size_; }
-
-    bool readU16(size_t off, uint16_t& out) const {
-        if (off > size_ || size_ - off < sizeof(uint16_t)) return false;
-        memcpy(&out, data_ + off, sizeof(uint16_t));
-        return true;
-    }
-    bool readU32(size_t off, uint32_t& out) const {
-        if (off > size_ || size_ - off < sizeof(uint32_t)) return false;
-        memcpy(&out, data_ + off, sizeof(uint32_t));
-        return true;
-    }
-
-    bool findPeHeader(size_t& outOffset) const {
-        uint16_t dos = 0;
-        if (!readU16(0, dos) || dos != kDosMagic) return false;
-        uint32_t peOff = 0;
-        if (!readU32(kDosLfanewOffset, peOff)) return false;
-        uint32_t sig = 0;
-        if (!readU32(peOff, sig) || sig != kPeSignature) return false;
-        outOffset = (size_t)peOff;
-        return true;
-    }
-
-    bool readSections(size_t peOffset) {
-        uint16_t count = 0, optSize = 0;
-        if (!readU16(peOffset + 4 + 2, count) ||
-            !readU16(peOffset + 4 + kOptionalHeaderSizeOff, optSize)) return false;
-        if (count == 0) return false;
-
-        sections_.assign(count, PeSection{});
-        const size_t table = peOffset + 4 + kCoffHeaderSize + optSize;
-        for (uint16_t i = 0; i < count; i++) {
-            const size_t off = table + (size_t)i * kSectionHeaderSize;
-            PeSection& s = sections_[i];
-            if (!readU32(off + 8,  s.virtualSize)    ||
-                !readU32(off + 12, s.virtualAddress) ||
-                !readU32(off + 16, s.rawSize)        ||
-                !readU32(off + 20, s.rawAddress)) { sections_.clear(); return false; }
+        if (fd_ >= 0) {
+            ::close(fd_);
+            fd_ = -1;
         }
+    }
+
+    int fd_ = -1;
+    const uint8_t* data_ = nullptr;
+    size_t size_ = 0;
+};
+
+class ImageReader {
+public:
+    explicit ImageReader(ByteSpan image) : image_{image} {}
+
+    template <typename T>
+    bool read(size_t offset, T& outValue) const {
+        if (offset > image_.size || image_.size - offset < sizeof(T)) {
+            return false;
+        }
+        std::memcpy(&outValue, image_.data + offset, sizeof(T));
         return true;
     }
 
-    bool rvaToOffset(uint32_t rva, size_t& outOffset) const {
-        for (const PeSection& s : sections_) {
-            const uint32_t span = s.virtualSize > s.rawSize ? s.virtualSize : s.rawSize;
-            if (span == 0 || rva < s.virtualAddress) continue;
-            const uint32_t rel = rva - s.virtualAddress;
-            if (rel < span) { outOffset = (size_t)s.rawAddress + rel; return true; }
+    bool slice(size_t offset, size_t size, ByteSpan& outSlice) const {
+        if (offset > image_.size || image_.size - offset < size) {
+            return false;
         }
-        return false;
+        outSlice = ByteSpan{image_.data + offset, size};
+        return true;
     }
 
 private:
-    int             fd_   = -1;
-    const uint8_t*  data_ = nullptr;
-    size_t          size_ = 0;
-    std::vector<PeSection> sections_;
+    ByteSpan image_;
 };
 
-// RCDATA id -> blob, for the ids we care about.
-struct ResourceTable {
-    const uint8_t* data[kMaxResourceId] = {};
-    uint32_t       size[kMaxResourceId] = {};
-};
-
-uint64_t fnv1a64(const uint8_t* data, size_t size) {
-    uint64_t hash = 1469598103934665603ULL;
-    for (size_t i = 0; i < size; i++) {
-        hash ^= (uint64_t)data[i];
-        hash *= 1099511628211ULL;
-    }
-    return hash;
-}
-
-bool resourceEntryCount(const PeImage& img, size_t dirOffset, size_t& outTotal) {
-    uint16_t named = 0, ids = 0;
-    if (!img.readU16(dirOffset + kResourceNamedCountOff, named) ||
-        !img.readU16(dirOffset + kResourceIdCountOff, ids)) return false;
-    outTotal = (size_t)named + (size_t)ids;
-    return true;
-}
-
-bool resourceEntryAt(const PeImage& img, size_t dirOffset, size_t index,
-                     uint32_t& outId, uint32_t& outOffset,
-                     bool& outIsDirectory, bool& outIsNamed) {
-    const size_t off = dirOffset + kResourceDirectorySize + index * kResourceEntrySize;
-    uint32_t name = 0, data = 0;
-    if (!img.readU32(off, name) || !img.readU32(off + 4, data)) return false;
-    outId          = name & ~kResourceSubdirectoryBit;
-    outOffset      = data & ~kResourceSubdirectoryBit;
-    outIsDirectory = (data & kResourceSubdirectoryBit) != 0;
-    outIsNamed     = (name & kResourceSubdirectoryBit) != 0;
-    return true;
-}
-
-bool resourceReadLeaf(const PeImage& img, size_t leafOffset,
-                      const uint8_t*& outData, uint32_t& outSize) {
-    uint32_t rva = 0, size = 0;
-    if (!img.readU32(leafOffset, rva) || !img.readU32(leafOffset + 4, size) || size == 0)
+bool findPeHeader(const ImageReader& reader, size_t& outPeOffset) {
+    uint16_t dosMagic = 0;
+    if (!reader.read(0, dosMagic) || dosMagic != DOS_MAGIC) {
         return false;
-    size_t dataOffset = 0;
-    if (!img.rvaToOffset(rva, dataOffset)) return false;
-    if (dataOffset > img.size() || img.size() - dataOffset < size) return false;
-    outData = img.data() + dataOffset;
-    outSize = size;
+    }
+    uint32_t peOffset = 0;
+    if (!reader.read(DOS_LFANEW_OFFSET, peOffset)) {
+        return false;
+    }
+    uint32_t peSignature = 0;
+    if (!reader.read(peOffset, peSignature) || peSignature != PE_SIGNATURE) {
+        return false;
+    }
+    outPeOffset = static_cast<size_t>(peOffset);
     return true;
 }
 
-// Walk type -> name -> language and keep the first language of every RCDATA id.
-bool collectRcData(const PeImage& img, size_t resourceBase, ResourceTable& out) {
-    size_t typeTotal = 0;
-    if (!resourceEntryCount(img, resourceBase, typeTotal)) return false;
+bool findResourceDirectoryRva(const ImageReader& reader, size_t optOffset, uint32_t& outRva) {
+    uint16_t optMagic = 0;
+    if (!reader.read(optOffset, optMagic)) {
+        return false;
+    }
+    size_t countOffset = 0;
+    size_t dirOffset = 0;
+    if (optMagic == PE32_MAGIC) {
+        countOffset = optOffset + DATA_DIRECTORY_COUNT_OFFSET_PE32;
+        dirOffset = optOffset + DATA_DIRECTORY_OFFSET_PE32;
+    } else if (optMagic == PE32_PLUS_MAGIC) {
+        countOffset = optOffset + DATA_DIRECTORY_COUNT_OFFSET_PE32_PLUS;
+        dirOffset = optOffset + DATA_DIRECTORY_OFFSET_PE32_PLUS;
+    } else {
+        return false;
+    }
+    uint32_t numDirs = 0;
+    if (!reader.read(countOffset, numDirs) || numDirs <= RESOURCE_DATA_DIRECTORY_INDEX) {
+        outRva = 0;
+        return true;
+    }
+    const size_t entryOffset = dirOffset + RESOURCE_DATA_DIRECTORY_INDEX * DATA_DIRECTORY_ENTRY_SIZE;
+    return reader.read(entryOffset, outRva);
+}
 
-    for (size_t t = 0; t < typeTotal; t++) {
-        uint32_t typeId = 0, typeOffset = 0;
-        bool typeIsDir = false, typeIsNamed = false;
-        if (!resourceEntryAt(img, resourceBase, t, typeId, typeOffset, typeIsDir, typeIsNamed))
+bool readSections(const ImageReader& reader, size_t peOffset, std::vector<Section>& outSections) {
+    uint16_t sectionCount = 0;
+    uint16_t optHeaderSize = 0;
+    if (!reader.read(peOffset + 4u + 2u, sectionCount) ||
+        !reader.read(peOffset + 4u + OPTIONAL_HEADER_SIZE_OFFSET, optHeaderSize)) {
+        return false;
+    }
+    if (sectionCount == 0 || sectionCount > MAX_SECTIONS) {
+        return false;
+    }
+    const size_t coffEnd = peOffset + 4u + COFF_HEADER_SIZE;
+    if (coffEnd < peOffset || coffEnd + optHeaderSize < coffEnd) {
+        return false;
+    }
+    const size_t tableOffset = coffEnd + optHeaderSize;
+    outSections.clear();
+    outSections.reserve(sectionCount);
+    for (size_t i = 0; i < sectionCount; ++i) {
+        const size_t offset = tableOffset + i * SECTION_HEADER_SIZE;
+        Section s{};
+        if (!reader.read(offset + 8u, s.virtual_size) ||
+            !reader.read(offset + 12u, s.virtual_address) ||
+            !reader.read(offset + 16u, s.raw_size) ||
+            !reader.read(offset + 20u, s.raw_address)) {
             return false;
-        if (typeIsNamed || typeId != kResourceTypeRcData || !typeIsDir) continue;
+        }
+        outSections.push_back(s);
+    }
+    return true;
+}
 
-        const size_t nameBase = resourceBase + typeOffset;
-        size_t nameTotal = 0;
-        if (!resourceEntryCount(img, nameBase, nameTotal)) return false;
+bool rvaToFileOffset(const std::vector<Section>& sections, uint32_t rva, size_t& outOffset) {
+    for (const Section& s : sections) {
+        const uint32_t span = std::max(s.virtual_size, s.raw_size);
+        if (span == 0 || rva < s.virtual_address) {
+            continue;
+        }
+        const uint32_t rel = rva - s.virtual_address;
+        if (rel < s.raw_size) {
+            outOffset = static_cast<size_t>(s.raw_address) + static_cast<size_t>(rel);
+            return true;
+        }
+    }
+    return false;
+}
 
-        for (size_t n = 0; n < nameTotal; n++) {
-            uint32_t nameId = 0, nameOffset = 0;
-            bool nameIsDir = false, nameIsNamed = false;
-            if (!resourceEntryAt(img, nameBase, n, nameId, nameOffset, nameIsDir, nameIsNamed))
+bool readResourceEntries(const ImageReader& reader, size_t dirOffset,
+                         std::vector<ResourceEntry>& outEntries) {
+    uint16_t namedCount = 0;
+    uint16_t idCount = 0;
+    if (!reader.read(dirOffset + RESOURCE_NAMED_COUNT_OFFSET, namedCount) ||
+        !reader.read(dirOffset + RESOURCE_ID_COUNT_OFFSET, idCount)) {
+        return false;
+    }
+    const uint32_t total = static_cast<uint32_t>(namedCount) + static_cast<uint32_t>(idCount);
+    if (total > MAX_RESOURCE_ENTRIES) {
+        return false;
+    }
+    outEntries.clear();
+    outEntries.reserve(total);
+    for (uint32_t i = 0; i < total; ++i) {
+        const size_t offset = dirOffset + RESOURCE_DIRECTORY_SIZE + static_cast<size_t>(i) * RESOURCE_ENTRY_SIZE;
+        uint32_t name = 0;
+        uint32_t data = 0;
+        if (!reader.read(offset, name) || !reader.read(offset + 4u, data)) {
+            return false;
+        }
+        outEntries.push_back(ResourceEntry{
+            name & ~RESOURCE_SUBDIRECTORY_FLAG,
+            data & ~RESOURCE_SUBDIRECTORY_FLAG,
+            (data & RESOURCE_SUBDIRECTORY_FLAG) != 0,
+            (name & RESOURCE_SUBDIRECTORY_FLAG) != 0,
+        });
+    }
+    return true;
+}
+
+bool readResourceLeaf(const ImageReader& reader, const std::vector<Section>& sections,
+                      size_t leafOffset, ByteSpan& outData) {
+    uint32_t dataRva = 0;
+    uint32_t dataSize = 0;
+    if (!reader.read(leafOffset, dataRva) || !reader.read(leafOffset + 4u, dataSize) || dataSize == 0) {
+        return false;
+    }
+    size_t dataOffset = 0;
+    if (!rvaToFileOffset(sections, dataRva, dataOffset)) {
+        return false;
+    }
+    return reader.slice(dataOffset, dataSize, outData);
+}
+
+using ResourceSpans = std::map<uint32_t, ByteSpan>;
+
+bool collectRcData(const ImageReader& reader, const std::vector<Section>& sections,
+                   size_t resourceBase, ResourceSpans& outResources) {
+    std::vector<ResourceEntry> typeEntries;
+    if (!readResourceEntries(reader, resourceBase, typeEntries)) {
+        return false;
+    }
+    for (const ResourceEntry& typeEntry : typeEntries) {
+        if (typeEntry.is_named || typeEntry.id != RESOURCE_TYPE_RCDATA || !typeEntry.is_directory) {
+            continue;
+        }
+        std::vector<ResourceEntry> nameEntries;
+        if (!readResourceEntries(reader, resourceBase + typeEntry.offset, nameEntries)) {
+            return false;
+        }
+        for (const ResourceEntry& nameEntry : nameEntries) {
+            if (!nameEntry.is_directory) {
+                continue;
+            }
+            // lsfg-vk.dll stores the MIPMAPS SPIR-V module as a single named RCDATA entry.
+            const uint32_t id = nameEntry.is_named ? PerformanceShader::MIPMAPS : nameEntry.id;
+
+            std::vector<ResourceEntry> langEntries;
+            if (!readResourceEntries(reader, resourceBase + nameEntry.offset, langEntries)) {
                 return false;
-            if (nameIsNamed || !nameIsDir || nameId >= kMaxResourceId) continue;
-
-            const size_t langBase = resourceBase + nameOffset;
-            size_t langTotal = 0;
-            if (!resourceEntryCount(img, langBase, langTotal)) return false;
-
-            for (size_t l = 0; l < langTotal; l++) {
-                uint32_t langId = 0, langOffset = 0;
-                bool langIsDir = false, langIsNamed = false;
-                if (!resourceEntryAt(img, langBase, l, langId, langOffset, langIsDir, langIsNamed))
-                    return false;
-                if (langIsDir) continue;
-
-                const uint8_t* blob = nullptr;
-                uint32_t blobSize = 0;
-                if (!resourceReadLeaf(img, resourceBase + langOffset, blob, blobSize)) continue;
-                out.data[nameId] = blob;
-                out.size[nameId] = blobSize;
-                break;   // first language wins
+            }
+            for (const ResourceEntry& langEntry : langEntries) {
+                if (langEntry.is_directory) {
+                    continue;
+                }
+                ByteSpan data{};
+                if (!readResourceLeaf(reader, sections, resourceBase + langEntry.offset, data)) {
+                    continue;
+                }
+                outResources[id] = data;
+                break;
             }
         }
     }
     return true;
 }
 
-DllStatus parseResources(PeImage& img, ResourceTable& table) {
-    size_t peOffset = 0;
-    if (!img.findPeHeader(peOffset)) return DllStatus::NotPortableExecutable;
-    if (!img.readSections(peOffset)) return DllStatus::NotPortableExecutable;
-
-    uint16_t optionalMagic = 0;
-    const size_t optionalHeaderOffset = peOffset + 4 + kCoffHeaderSize;
-    if (!img.readU16(optionalHeaderOffset, optionalMagic)) return DllStatus::NotPortableExecutable;
-
-    size_t dataDirectory = 0;
-    if (optionalMagic == kPe32Magic)          dataDirectory = optionalHeaderOffset + kDataDirectoryOffPe32;
-    else if (optionalMagic == kPe32PlusMagic) dataDirectory = optionalHeaderOffset + kDataDirectoryOffPe32P;
-    else return DllStatus::NotPortableExecutable;
-
-    uint32_t resourceRva = 0;
-    if (!img.readU32(dataDirectory + kResourceDirectoryIndex * kDataDirectoryEntrySize, resourceRva)
-        || resourceRva == 0) {
-        return DllStatus::MissingShaders;
-    }
-
-    size_t resourceBase = 0;
-    if (!img.rvaToOffset(resourceRva, resourceBase)) return DllStatus::MissingShaders;
-    if (!collectRcData(img, resourceBase, table)) return DllStatus::MissingShaders;
-    return DllStatus::Ok;
-}
-
-// ---- SPIR-V adoption (precompiled-variant path) ---------------------------
-
-bool isSpirvModule(const uint8_t* blob, uint32_t size) {
-    if (!blob || size < kSpirvHeaderWords * sizeof(uint32_t)) return false;
-    if (size % sizeof(uint32_t) != 0) return false;
-    uint32_t magic = 0;
-    memcpy(&magic, blob, sizeof(magic));
-    return magic == kSpirvMagic;
-}
-
-uint32_t lookupDescriptorSet(const std::vector<uint32_t>& w, uint32_t targetId) {
-    size_t off = kSpirvHeaderWords;
-    while (off < w.size()) {
-        const uint32_t length = w[off] >> kSpirvWordCountShift;
-        const uint32_t opcode = w[off] & kSpirvOpcodeMask;
-        if (length == 0 || off + length > w.size()) break;
-        if (opcode == kSpirvOpFunction) break;
-        if (opcode == kSpirvOpDecorate && length >= 4 &&
-            w[off + 2] == kDecorationDescriptorSet && w[off + 1] == targetId) {
-            return w[off + 3];
-        }
-        off += length;
-    }
-    return 0;
-}
-
-// Precompiled blobs are renumbered into set/binding order — that is the
-// convention they were built with. The DXBC path uses encounter order instead
-// (see lsfg_dxbc), which is what DXVK's output pairs with. Do not merge them.
-bool renumberBindingsSetOrder(std::vector<uint32_t>& w) {
-    struct Slot { uint32_t set; uint32_t binding; size_t literalOffset; };
-    std::vector<Slot> slots;
-
-    size_t off = kSpirvHeaderWords;
-    while (off < w.size()) {
-        const uint32_t length = w[off] >> kSpirvWordCountShift;
-        const uint32_t opcode = w[off] & kSpirvOpcodeMask;
-        if (length == 0 || off + length > w.size()) return false;
-        if (opcode == kSpirvOpFunction) break;
-        if (opcode == kSpirvOpDecorate && length >= 4 && w[off + 2] == kDecorationBinding) {
-            slots.push_back(Slot{ lookupDescriptorSet(w, w[off + 1]),
-                                  w[off + 3],
-                                  off + kDecorationLiteralWord });
-        }
-        off += length;
-    }
-    if (slots.empty()) return true;
-
-    std::sort(slots.begin(), slots.end(), [](const Slot& a, const Slot& b) {
-        return a.set != b.set ? a.set < b.set : a.binding < b.binding;
-    });
-    for (size_t i = 0; i < slots.size(); i++) w[slots[i].literalOffset] = (uint32_t)i;
-    return true;
-}
-
-bool adoptSpirv(const uint8_t* blob, uint32_t size, std::vector<uint32_t>& outWords) {
-    if (!isSpirvModule(blob, size)) return false;
-    const size_t wordCount = size / sizeof(uint32_t);
-    if (wordCount > kMaxSpirvWords) return false;
-
-    outWords.resize(wordCount);
-    memcpy(outWords.data(), blob, wordCount * sizeof(uint32_t));
-    if (!renumberBindingsSetOrder(outWords)) { outWords.clear(); return false; }
-    return true;
-}
-
-bool hasNativeVariant(const ResourceTable& t, uint32_t variantOffset) {
-    for (uint32_t id : shaderIds()) {
-        const uint32_t vid = id + variantOffset;
-        if (vid >= kMaxResourceId) return false;
-        if (!isSpirvModule(t.data[vid], t.size[vid])) return false;
-    }
-    return true;
-}
-
-bool hasBaseChain(const ResourceTable& t) {
-    for (uint32_t id : shaderIds()) {
-        if (id >= kMaxResourceId || t.data[id] == nullptr) return false;
-    }
-    return true;
-}
-
-Variant selectVariant(const ResourceTable& t, bool preferFp16) {
-    if (preferFp16 && hasNativeVariant(t, kVariantFp16Offset)) return Variant::SpirvFp16;
-    if (hasNativeVariant(t, kVariantFp32Offset)) return Variant::SpirvFp32;
-    if (hasNativeVariant(t, kVariantFp16Offset)) return Variant::SpirvFp16;
-    return Variant::None;
-}
-
-uint32_t variantOffset(Variant v) {
-    return v == Variant::SpirvFp16 ? kVariantFp16Offset : kVariantFp32Offset;
-}
-
-bool writeCache(const std::string& cachePath, const CacheHeader& header, const ModuleSet& set) {
-    const std::string tempPath = cachePath + ".tmp";
-    FILE* f = fopen(tempPath.c_str(), "wb");
-    if (!f) return false;
-
-    bool ok = fwrite(&header, sizeof(header), 1, f) == 1;
-    for (size_t i = 0; ok && i < set.modules.size(); i++) {
-        const Module& m = set.modules[i];
-        const uint32_t wordCount = (uint32_t)m.words.size();
-        ok = fwrite(&m.id, sizeof(m.id), 1, f) == 1
-          && fwrite(&wordCount, sizeof(wordCount), 1, f) == 1
-          && fwrite(m.words.data(), sizeof(uint32_t), wordCount, f) == wordCount;
-    }
-    if (ok) ok = fflush(f) == 0;
-    if (ok) ok = fsync(fileno(f)) == 0;
-    fclose(f);
-
-    // Temp file + rename, so a failed or interrupted build can never leave a
-    // half-written cache that would later be loaded as if it were complete.
-    if (!ok || rename(tempPath.c_str(), cachePath.c_str()) != 0) {
-        unlink(tempPath.c_str());
+bool isValidSpirvModule(ByteSpan blob) {
+    if (blob.size <= SPIRV_HEADER_BYTES || (blob.size % sizeof(uint32_t)) != 0) {
         return false;
     }
+    ImageReader reader(blob);
+    uint32_t magic = 0;
+    uint32_t version = 0;
+    uint32_t bound = 0;
+    if (!reader.read(0, magic) || !reader.read(4, version) || !reader.read(12, bound)) {
+        return false;
+    }
+    return magic == SPIRV_MAGIC && version >= SPIRV_VERSION_MIN && version <= SPIRV_VERSION_MAX &&
+           bound > 0;
+}
+
+bool looksLikeLegacyDxbc(const ResourceSpans& resources) {
+    for (const uint32_t id : LEGACY_DXBC_PROBE_IDS) {
+        const auto it = resources.find(id);
+        if (it == resources.end() || it->second.size < sizeof(uint32_t)) {
+            return false;
+        }
+        uint32_t magic = 0;
+        std::memcpy(&magic, it->second.data, sizeof(magic));
+        if (magic != DXBC_MAGIC) {
+            return false;
+        }
+    }
     return true;
 }
 
-bool readCacheHeader(const std::string& cachePath, CacheHeader& out) {
-    FILE* f = fopen(cachePath.c_str(), "rb");
-    if (!f) return false;
-    const bool ok = fread(&out, sizeof(out), 1, f) == 1;
-    fclose(f);
-    return ok && out.magic == kCacheMagic && out.version == kCacheVersion;
+bool hasAllPerformanceShaders(const ResourceSpans& resources) {
+    for (const uint32_t id : shaderIds()) {
+        const auto it = resources.find(id);
+        if (it == resources.end() || !isValidSpirvModule(it->second)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+DllStatus parseShaderSpans(ByteSpan image, ResourceSpans& outResources) {
+    const ImageReader reader(image);
+    size_t peOffset = 0;
+    if (!findPeHeader(reader, peOffset)) {
+        return DllStatus::NotPortableExecutable;
+    }
+    uint32_t resourceRva = 0;
+    if (!findResourceDirectoryRva(reader, peOffset + 4u + COFF_HEADER_SIZE, resourceRva)) {
+        return DllStatus::NotPortableExecutable;
+    }
+    if (resourceRva == 0) {
+        return DllStatus::MissingShaders;
+    }
+    std::vector<Section> sections;
+    if (!readSections(reader, peOffset, sections)) {
+        return DllStatus::NotPortableExecutable;
+    }
+    size_t resourceBase = 0;
+    if (!rvaToFileOffset(sections, resourceRva, resourceBase)) {
+        return DllStatus::NotPortableExecutable;
+    }
+    outResources.clear();
+    if (!collectRcData(reader, sections, resourceBase, outResources)) {
+        return DllStatus::MissingShaders;
+    }
+    if (hasAllPerformanceShaders(outResources)) {
+        return DllStatus::Ok;
+    }
+    if (looksLikeLegacyDxbc(outResources)) {
+        return DllStatus::LegacyDll;
+    }
+    return DllStatus::MissingShaders;
 }
 
 } // namespace
 
-// ---- public API -----------------------------------------------------------
-
 const std::vector<uint32_t>& shaderIds() {
     static const std::vector<uint32_t> ids = [] {
-        std::vector<uint32_t> v;
-        v.reserve(kShaderCount);
-        v.push_back(kShaderMipmaps);
-        v.push_back(kShaderGenerate);
-        for (uint32_t id = kShaderChainFirst; id <= kShaderChainLast; id++) v.push_back(id);
-        return v;
+        using namespace PerformanceShader;
+        std::vector<uint32_t> out;
+        out.reserve(kShaderCount);
+        out.push_back(MIPMAPS);
+        out.push_back(GENERATE);
+        for (const uint32_t id : GAMMA) out.push_back(id);
+        for (const uint32_t id : DELTA_MOTION) out.push_back(id);
+        for (const uint32_t id : ALPHA) out.push_back(id);
+        for (const uint32_t id : DELTA_DETAIL) out.push_back(id);
+        for (const uint32_t id : BETA) out.push_back(id);
+        return out;
     }();
     return ids;
 }
 
-const std::vector<uint32_t>* ModuleSet::find(uint32_t id) const {
-    for (const Module& m : modules) if (m.id == id) return &m.words;
-    return nullptr;
-}
-
-bool ModuleSet::complete() const {
-    if (modules.size() != kShaderCount) return false;
-    for (uint32_t id : shaderIds()) if (!find(id)) return false;
-    return true;
-}
-
-const char* statusName(DllStatus s) {
-    switch (s) {
-        case DllStatus::Ok:                    return "ok";
-        case DllStatus::NotInstalled:          return "not installed";
-        case DllStatus::UnreadableFile:        return "unreadable file";
-        case DllStatus::NotPortableExecutable: return "not a PE file";
-        case DllStatus::MissingShaders:        return "missing shaders";
-        case DllStatus::TranslationFailed:     return "shader translation failed";
-        case DllStatus::CacheUnusable:         return "cache unusable";
+const char* statusName(DllStatus status) {
+    switch (status) {
+    case DllStatus::Ok: return "ok";
+    case DllStatus::NotInstalled: return "not installed";
+    case DllStatus::UnreadableFile: return "unreadable file";
+    case DllStatus::NotPortableExecutable: return "not a PE DLL";
+    case DllStatus::LegacyDll: return "legacy Lossless.dll (LSFG 3.1 DXBC)";
+    case DllStatus::MissingShaders: return "missing LSFG 4 SPIR-V shaders";
     }
     return "unknown";
 }
 
-const char* variantName(Variant v) {
-    switch (v) {
-        case Variant::SpirvFp16:      return "spirv-fp16";
-        case Variant::SpirvFp32:      return "spirv-fp32";
-        case Variant::DxbcTranslated: return "dxbc-translated";
-        case Variant::None:           return "none";
+const char* statusHint(DllStatus status) {
+    switch (status) {
+    case DllStatus::Ok: return "lsfg-vk.dll ready";
+    case DllStatus::NotInstalled: return "lsfg-vk.dll not found";
+    case DllStatus::UnreadableFile: return "lsfg-vk.dll could not be read";
+    case DllStatus::NotPortableExecutable: return "file is not a valid Windows DLL";
+    case DllStatus::LegacyDll: return "legacy Lossless.dll detected; please provide lsfg-vk.dll (LSFG 3.3 / v4)";
+    case DllStatus::MissingShaders: return "missing required LSFG 4 SPIR-V modules (IDs 0, 1, 75..98)";
     }
-    return "none";
+    return "lsfg-vk.dll error";
 }
 
 DllStatus validateDll(const std::string& dllPath) {
-    if (dllPath.empty()) return DllStatus::NotInstalled;
-
-    PeImage img;
-    if (!img.open(dllPath)) return DllStatus::NotInstalled;
-
-    ResourceTable table;
-    DllStatus status = parseResources(img, table);
-    if (status == DllStatus::Ok && !hasBaseChain(table)) status = DllStatus::MissingShaders;
-    return status;
+    MappedFile file;
+    const DllStatus openStatus = file.open(dllPath);
+    if (openStatus != DllStatus::Ok) {
+        return openStatus;
+    }
+    ResourceSpans spans;
+    return parseShaderSpans(file.span(), spans);
 }
 
-Variant dllVariant(const std::string& dllPath, bool preferFp16) {
-    if (dllPath.empty()) return Variant::None;
-
-    PeImage img;
-    if (!img.open(dllPath)) return Variant::None;
-
-    ResourceTable table;
-    if (parseResources(img, table) != DllStatus::Ok) return Variant::None;
-
-    Variant v = selectVariant(table, preferFp16);
-    if (v == Variant::None && hasBaseChain(table)) v = Variant::DxbcTranslated;
-    return v;
-}
-
-DllStatus buildCache(const std::string& dllPath, const std::string& cachePath, bool preferFp16) {
-    if (dllPath.empty() || cachePath.empty()) return DllStatus::NotInstalled;
-
-    PeImage img;
-    if (!img.open(dllPath)) return DllStatus::NotInstalled;
-
-    ResourceTable table;
-    DllStatus status = parseResources(img, table);
-    if (status != DllStatus::Ok) return status;
-
-    const Variant precompiled = selectVariant(table, preferFp16);
-    const bool translate = precompiled == Variant::None;
-    if (translate && !hasBaseChain(table)) return DllStatus::MissingShaders;
-
-    ModuleSet set;
-    set.variant = translate ? Variant::DxbcTranslated : precompiled;
-    set.modules.reserve(kShaderCount);
-
-    const uint32_t offset = translate ? 0u : variantOffset(precompiled);
-    for (uint32_t id : shaderIds()) {
-        const uint32_t resourceId = id + offset;
-        if (resourceId >= kMaxResourceId) return DllStatus::MissingShaders;
-
-        Module m;
-        m.id = id;
-        const bool ok = translate
-            ? translateDxbc(table.data[resourceId], table.size[resourceId], m.words)
-            : adoptSpirv(table.data[resourceId], table.size[resourceId], m.words);
-        if (!ok || m.words.empty()) {
-            LSFG_LOGE("shader %u (%s) failed", id, translate ? "dxbc" : "spirv");
-            return DllStatus::TranslationFailed;
-        }
-        set.modules.push_back(std::move(m));
+DllStatus loadShaderModules(const std::string& dllPath, ShaderModules& outModules) {
+    MappedFile file;
+    const DllStatus openStatus = file.open(dllPath);
+    if (openStatus != DllStatus::Ok) {
+        return openStatus;
+    }
+    ResourceSpans spans;
+    const DllStatus parseStatus = parseShaderSpans(file.span(), spans);
+    if (parseStatus != DllStatus::Ok) {
+        return parseStatus;
     }
 
-    CacheHeader header{};
-    header.magic       = kCacheMagic;
-    header.version     = kCacheVersion;
-    header.sourceSize  = (uint64_t)img.size();
-    header.sourceHash  = fnv1a64(img.data(), img.size());
-    header.moduleCount = (uint32_t)set.modules.size();
-    header.variant     = (uint32_t)set.variant;
-
-    if (!writeCache(cachePath, header, set)) {
-        LSFG_LOGE("cache write failed: %s", cachePath.c_str());
-        return DllStatus::CacheUnusable;
+    outModules.clear();
+    for (const uint32_t id : shaderIds()) {
+        const ByteSpan blob = spans.at(id);
+        std::vector<uint32_t> words(blob.size / sizeof(uint32_t));
+        std::memcpy(words.data(), blob.data, blob.size);
+        outModules.emplace(id, std::move(words));
     }
-
-    size_t totalWords = 0;
-    for (const Module& m : set.modules) totalWords += m.words.size();
-    LSFG_LOGI("cached %zu LSFG modules, %zu SPIR-V words (%s)",
-              set.modules.size(), totalWords, variantName(set.variant));
     return DllStatus::Ok;
-}
-
-DllStatus cacheMatchesSource(const std::string& cachePath, const std::string& dllPath,
-                             bool& outMatches) {
-    outMatches = false;
-    if (cachePath.empty() || dllPath.empty()) return DllStatus::CacheUnusable;
-
-    CacheHeader header{};
-    if (!readCacheHeader(cachePath, header)) return DllStatus::CacheUnusable;
-
-    PeImage img;
-    if (!img.open(dllPath)) return DllStatus::NotInstalled;
-
-    outMatches = header.sourceSize == (uint64_t)img.size()
-              && header.sourceHash == fnv1a64(img.data(), img.size());
-    return DllStatus::Ok;
-}
-
-DllStatus cacheVariant(const std::string& cachePath, Variant& outVariant) {
-    outVariant = Variant::None;
-    CacheHeader header{};
-    if (!readCacheHeader(cachePath, header)) return DllStatus::CacheUnusable;
-    if (header.variant > (uint32_t)Variant::DxbcTranslated) return DllStatus::CacheUnusable;
-    outVariant = (Variant)header.variant;
-    return DllStatus::Ok;
-}
-
-DllStatus loadModules(const std::string& cachePath, ModuleSet& outSet) {
-    outSet.modules.clear();
-    outSet.variant = Variant::None;
-    if (cachePath.empty()) return DllStatus::CacheUnusable;
-
-    FILE* f = fopen(cachePath.c_str(), "rb");
-    if (!f) return DllStatus::NotInstalled;
-
-    CacheHeader header{};
-    if (fread(&header, sizeof(header), 1, f) != 1 || header.magic != kCacheMagic ||
-        header.version != kCacheVersion || header.moduleCount != kShaderCount) {
-        fclose(f);
-        return DllStatus::CacheUnusable;
-    }
-    outSet.variant = (Variant)header.variant;
-    outSet.modules.reserve(header.moduleCount);
-
-    DllStatus status = DllStatus::Ok;
-    for (uint32_t i = 0; i < header.moduleCount; i++) {
-        uint32_t id = 0, wordCount = 0;
-        if (fread(&id, sizeof(id), 1, f) != 1 ||
-            fread(&wordCount, sizeof(wordCount), 1, f) != 1 ||
-            wordCount == 0 || wordCount > kMaxSpirvWords) {
-            status = DllStatus::CacheUnusable;
-            break;
-        }
-        Module m;
-        m.id = id;
-        m.words.resize(wordCount);
-        if (fread(m.words.data(), sizeof(uint32_t), wordCount, f) != wordCount) {
-            status = DllStatus::CacheUnusable;
-            break;
-        }
-        outSet.modules.push_back(std::move(m));
-    }
-    fclose(f);
-
-    if (status == DllStatus::Ok && !outSet.complete()) status = DllStatus::MissingShaders;
-    if (status != DllStatus::Ok) { outSet.modules.clear(); outSet.variant = Variant::None; }
-    return status;
-}
-
-// ---- SPIR-V version lowering (Vulkan 1.1/1.2 compat) ----------------------
-
-namespace {
-
-constexpr uint32_t kSpirvOpExtension    = 10u;
-constexpr uint32_t kSpirvOpExtInstImport= 11u;
-constexpr uint32_t kSpirvOpMemoryModel  = 14u;
-constexpr uint32_t kSpirvOpCapability   = 17u;
-
-// Capabilities that are core in the version the translator emits but not in
-// the versions we lower to.
-constexpr uint32_t kCapVulkanMemoryModel            = 5345u;  // core from 1.5
-constexpr uint32_t kCapVulkanMemoryModelDeviceScope = 5346u;  // core from 1.5
-constexpr uint32_t kCapDemoteToHelperInvocation     = 5379u;  // core from 1.6
-
-std::vector<uint32_t> encodeOpExtension(const char* name) {
-    const size_t len = strlen(name) + 1;                 // incl. NUL
-    const size_t strWords = (len + 3) / 4;
-    std::vector<uint32_t> ins(1 + strWords, 0u);
-    ins[0] = ((uint32_t)(1 + strWords) << kSpirvWordCountShift) | kSpirvOpExtension;
-    memcpy(&ins[1], name, len);
-    return ins;
-}
-
-bool hasOpExtension(const std::vector<uint32_t>& w, const char* name) {
-    size_t off = kSpirvHeaderWords;
-    while (off < w.size()) {
-        const uint32_t length = w[off] >> kSpirvWordCountShift;
-        const uint32_t opcode = w[off] & kSpirvOpcodeMask;
-        if (length == 0 || off + length > w.size()) return false;
-        if (opcode == kSpirvOpFunction || opcode == kSpirvOpMemoryModel) break;
-        if (opcode == kSpirvOpExtension && length >= 2) {
-            const char* s = reinterpret_cast<const char*>(&w[off + 1]);
-            if (strncmp(s, name, (length - 1) * 4) == 0) return true;
-        }
-        off += length;
-    }
-    return false;
-}
-
-} // namespace
-
-bool downgradeSpirv(std::vector<uint32_t>& w, uint32_t targetVersion) {
-    if (w.size() < kSpirvHeaderWords || w[0] != kSpirvMagic) return false;
-    if (targetVersion < kSpirv14) return false;
-    if (w[1] <= targetVersion) return true;             // already low enough
-
-    // Walk the preamble first and only touch the module once it is known to
-    // be lowerable: note which extension-gated capabilities are declared and
-    // where the capability block ends (OpExtension must follow every
-    // OpCapability and precede OpExtInstImport / OpMemoryModel).
-    bool needMemoryModel = false;
-    size_t insertAt = kSpirvHeaderWords;
-    size_t off = kSpirvHeaderWords;
-    while (off < w.size()) {
-        const uint32_t length = w[off] >> kSpirvWordCountShift;
-        const uint32_t opcode = w[off] & kSpirvOpcodeMask;
-        if (length == 0 || off + length > w.size()) return false;
-        if (opcode == kSpirvOpCapability && length >= 2) {
-            const uint32_t cap = w[off + 1];
-            if (cap == kCapVulkanMemoryModel || cap == kCapVulkanMemoryModelDeviceScope) needMemoryModel = true;
-            // Core only in 1.6, and VK_EXT_shader_demote_to_helper_invocation
-            // is never enabled on the compat path: refuse rather than hand the
-            // driver a module that is not legal at the lowered version.
-            if (cap == kCapDemoteToHelperInvocation) return false;
-            insertAt = off + length;
-        } else if (opcode == kSpirvOpExtension) {
-            insertAt = off + length;
-        } else if (opcode == kSpirvOpExtInstImport || opcode == kSpirvOpMemoryModel
-                   || opcode == kSpirvOpFunction) {
-            break;
-        }
-        off += length;
-    }
-
-    // 1.5 has the memory model as core; only 1.4 needs it declared.
-    if (targetVersion < kSpirv15 && needMemoryModel
-        && !hasOpExtension(w, "SPV_KHR_vulkan_memory_model")) {
-        const auto e = encodeOpExtension("SPV_KHR_vulkan_memory_model");
-        w.insert(w.begin() + (std::ptrdiff_t)insertAt, e.begin(), e.end());
-    }
-    w[1] = targetVersion;
-    return true;
-}
-
-namespace {
-
-constexpr uint32_t kSpirvOpConstantComposite = 44u;
-constexpr uint32_t kSpirvOpLoad              = 61u;
-constexpr uint32_t kSpirvOpImageWrite        = 99u;
-constexpr uint32_t kSpirvDecorationBinding   = 33u;
-constexpr uint32_t kPartVectors = 256u;  // constant vectors a kernel may have on every Adreno, whatever its generation
-
-// The module's image writes: the place of each and the binding it writes; false when one does not come from a bound variable.
-bool imageWrites(const std::vector<uint32_t>& w, std::vector<std::pair<size_t, uint32_t>>& writes, uint32_t& vectors) {
-    vectors = 0;
-    writes.clear();
-    if (w.size() < kSpirvHeaderWords || w[0] != kSpirvMagic) return false;
-    std::map<uint32_t, uint32_t> binding, loaded;   // variable -> binding, loaded value -> variable
-    for (size_t off = kSpirvHeaderWords; off < w.size();) {
-        const uint32_t length = w[off] >> kSpirvWordCountShift;
-        const uint32_t opcode = w[off] & kSpirvOpcodeMask;
-        if (length == 0 || off + length > w.size()) return false;
-        if (opcode == kSpirvOpDecorate && length >= 4 && w[off + 2] == kSpirvDecorationBinding) {
-            binding[w[off + 1]] = w[off + 3];
-        } else if (opcode == kSpirvOpConstantComposite) {
-            ++vectors;
-        } else if (opcode == kSpirvOpLoad && length >= 4) {
-            loaded[w[off + 2]] = w[off + 3];
-        } else if (opcode == kSpirvOpImageWrite && length >= 4) {
-            const auto image = loaded.find(w[off + 1]);
-            const auto at = image == loaded.end() ? binding.end() : binding.find(image->second);
-            if (at == binding.end()) return false;
-            writes.emplace_back(off, at->second);
-        }
-        off += length;
-    }
-    return true;
-}
-
-} // namespace
-
-uint32_t spirvParts(const std::vector<uint32_t>& words) {
-    std::vector<std::pair<size_t, uint32_t>> writes;
-    uint32_t vectors = 0;
-    if (!imageWrites(words, writes, vectors)) return 1;
-    std::set<uint32_t> images;
-    for (const auto& write : writes) images.insert(write.second);
-    uint32_t parts = 1;
-    while (parts < 4 && vectors > kPartVectors * parts && images.size() % (parts * 2) == 0) parts *= 2;
-    return parts;
-}
-
-bool keepSpirvWrites(std::vector<uint32_t>& words, uint32_t part, uint32_t parts) {
-    std::vector<std::pair<size_t, uint32_t>> writes;
-    uint32_t vectors = 0;
-    if (parts == 0 || part >= parts || !imageWrites(words, writes, vectors)) return false;
-    std::set<uint32_t> images;
-    for (const auto& write : writes) images.insert(write.second);
-    if (images.empty() || images.size() % parts != 0) return false;
-    const size_t share = images.size() / parts;
-    const auto mine = [&](uint32_t image) {
-        return (size_t)std::distance(images.begin(), images.find(image)) / share == part;
-    };
-    std::vector<uint32_t> out;
-    out.reserve(words.size());
-    size_t from = 0;
-    for (const auto& [at, image] : writes) {
-        if (mine(image)) continue;
-        out.insert(out.end(), words.begin() + (std::ptrdiff_t)from, words.begin() + (std::ptrdiff_t)at);
-        from = at + (words[at] >> kSpirvWordCountShift);
-    }
-    out.insert(out.end(), words.begin() + (std::ptrdiff_t)from, words.end());
-    words.swap(out);
-    return true;
 }
 
 } // namespace lsfg

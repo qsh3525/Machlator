@@ -7,15 +7,14 @@ engine (its section is below). To keep the first one contained, the LSFG code:
 - is built into a **separate** library, `libmlr_lsfg.so` (target `mlr_lsfg` in `android-app/CMakeLists.txt`,
   `build_lsfg` in `tools/build_apk.py`);
 - is **not linked** with `libmachlator.so`. The runtime opens it with `dlopen` only when the launcher has passed the path
-  of a `Lossless.dll` (`runtime/graphics/framegen/lsfg_host.cpp`), and talks to it only through the C functions
+  of an `lsfg-vk.dll` (`runtime/graphics/framegen/lsfg_host.cpp`), and talks to it only through the C functions
   `lsfgb_*` (`lsfg/lsfg_bridge.h`);
-- contains no Lossless Scaling shaders. They are read from the user's own `Lossless.dll` (Steam, app 993090), which
+- contains no LSFG shaders. They are read directly as SPIR-V from the user's own `lsfg-vk.dll` (PE 3.3.0.0), which
   is in neither the repository nor the APK.
 
 | Folder | What it is | Where it comes from | Licence |
 |---|---|---|---|
-| `lsfg/` | The frame-generation engine: the LSFG 3.1 shader chain (alpha / beta / gamma / delta / generate), the pacer, the `Lossless.dll` parser, the shader cache | An Android port of lsfg-vk by way of Eden and WinNative (the exact origin: `THIRD_PARTY_NOTICES.md`, "LSFG frame-generation engine"), taken from the project owner's nx2android port (`dm/third_party/lsfg`) | **GPL-3.0** (`lsfg/LICENSE`) |
-| `dxbc/` | DXVK's DXBC → SPIR-V translator (v2.6.2, split out into a standalone library) | The same port (`dm/third_party/dxbc`) | zlib (`dxbc/LICENSE.md`) |
+| `lsfg/` | The LSFG 4 / v3.3 frame-generation engine: 26 direct SPIR-V modules, single 56-binding layout, 83-image chain, pacer, `lsfg-vk.dll` PE RCDATA parser (with legacy `Lossless.dll` detection), optional settle repair passes | Refactored from Eden Emulator Project's `refactor-lsfg` implementation (Camille LaVey / Eden Emulator Project, following lsfg-vk) | **GPL-3.0** (`lsfg/LICENSE`) |
 | `fsr3/` | AMD FSR 3.1 shaders (GLSL): the upscaler (the "FSR 3.1" choice of the game's MetalFX upscaler), frame interpolation and optical flow (the "FSR 3.1" frame generation). Shaders only: `tools/build_fsr3_shaders.py` compiles them to SPIR-V (`runtime/graphics/metal/shaders/fsr3_*.spv.inc`, `fsr3fi_*.spv.inc`, `fsr3of_*.spv.inc`), which is compiled into `libmachlator.so`; the host code is our own (`metal_runtime_mtlfx.inl`, `mtlfx::fsr3`; `metal_runtime_mtlfx_fsrfg.inl`, `mtlfx::fsrfg`) | AMD FidelityFX SDK 1.1.4 (FSR 3.1.4), `sdk/include/FidelityFX/gpu` and `sdk/src/backends/vk/shaders/{fsr3upscaler,frameinterpolation,opticalflow}` | MIT (`fsr3/LICENSE.txt`) |
 | `fsr4lite/` | The FSR 4 Lite engine: AMD's FSR 4.1.2 INT8 network as Vulkan compute passes, and the same network on Qualcomm's NPU through QNN (the "FSR 4 Lite" choice of the game's MetalFX upscaler) | `michaelisomer-cyber/Winlator-NeuralScale`, commit `6d102e3386093368311ae5a1592a44b04d535591`; `fsr4lite/data/`: AMD's shaders (SPIR-V) and weights | engine **GPL-3.0** (`fsr4lite/LICENSE`), AMD's data MIT (`fsr4lite/AMD-FidelityFX-SDK-MIT.txt`) |
 | `nfru/` | The passes around the NFRU network (the "NFRU" frame generation): `tools/build_fsr3_shaders.py` compiles them to SPIR-V (`nfru_*.spv.inc`), which is compiled into `libmachlator.so`. The network itself is not here (`nfru/README.md`) | Our own GLSL, written after the Python of Arm's Neural Graphics Model Gym | Apache-2.0 (`nfru/LICENSE.txt`) |
@@ -28,23 +27,16 @@ player downloads them on the launcher's Components page (`NpuFiles.kt`) or insta
 
 ## Changes from the original sources
 
-- `lsfg/lsfg_bridge.h`, `lsfg/lsfg_bridge.cpp`: rewritten for Machlator.
-  - `lsfgb_start(dll, cache)` is given its paths explicitly. The original looked for `Lossless.dll` in the data
-    folder.
-  - `lsfgb_generate` takes a target index, so several generated frames fit in one command buffer.
+- `lsfg/lsfg_bridge.h`, `lsfg/lsfg_bridge.cpp`: rewritten for Machlator's LSFG 4 / v3.3 port.
+  - `lsfgb_start(dll)` takes the `lsfg-vk.dll` path directly (no shader cache or background DXBC translation thread).
+  - `lsfgb_generate` takes a target index, so several generated frames fit in one command buffer without rewriting descriptors in flight (7 descriptor sets total; only binding 55 changes per target view).
   - `lsfgb_set_log` sets a receiver for log lines.
-  - Translator exceptions are caught.
-  - The "Vulkan 1.1 through extensions" path is off: the host only enables the needed features on 1.2+.
-- `lsfg/lsfg_settle.hpp`, `lsfg/lsfg_settle.cpp`, `lsfg/settle/*.comp` (2026-12-26): ours, new. Two passes over the frame
-  LSFG generated: the tiles in which the two real frames do not agree along LSFG's motion are drawn again
-  (`settle/settle_ways.comp`). `tools/build_lsfg_settle.py` compiles them. They hook into `lsfg_chain.*`,
-  `lsfg_generate.*` (the last barrier apart), `lsfg_common.*` (a pass from SPIR-V in the library) and `lsfg_engine.*`.
+  - Capability gate checks Vulkan 1.2+, `shaderFloat16`, `shaderStorageImageExtendedFormats`, and format support on the three chain formats + target format.
+- `lsfg/lsfg_settle.hpp`, `lsfg/lsfg_settle.cpp`, `lsfg/settle/*.comp` (2026-12-26): ours, adapted to LSFG 4's 2-layer `frames` image (`LayerView`) and finest `motion` / `delta_detail` levels with a dedicated 48-byte UBO.
 - `lsfg/lsfg_log_redirect.h`: new. It is force-included into every file in `lsfg/` and sends `__android_log_print`
   to the runtime's log (tags `MLR_FG/<engine tag>`).
 - `lsfg/lsfg_bridge.cpp` also has `#undef __android_log_print` after its includes, so its own logcat fallback is the
   real function and not the redirect (which would call itself).
-- All of `dxbc/` is unchanged, only a `.gitignore` was removed from it. Smaller changes to the other files in `lsfg/` are in
-  this repository's history.
 - `fsr4lite/` (2026-12-19): only the Lite engine and its NPU part are taken. `fsr4lite_bridge.*` and `fsr4lite_port.h` are
   ours. In the engine: it is called with the game's images and records into the runtime's command buffer instead of
   being a Vulkan layer's pass; any output size (AMD's shaders take theirs from push data, rounded to four pixels);

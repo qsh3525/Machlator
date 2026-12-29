@@ -1,14 +1,11 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
-//
-// Ported into Bannerlator's compositor from WinNative (GPL-3.0-or-later),
-// whose LSFG port is credited to Camille LaVey / the Eden Emulator Project and
-// follows upstream lsfg-vk. Only the Vulkan dispatch differs: Bannerlator
-// resolves entry points through the renderer's own table (see lsfg_vkd.h).
 
 #include "lsfg_shaders.hpp"
+#include "lsfg_chain.hpp"
 #include "lsfg_common.hpp"
-#include "lsfg_dll.h"
+
+#include <vector>
 
 #include <android/log.h>
 
@@ -18,92 +15,115 @@
 
 namespace lsfg {
 
-LsfgShaders::LsfgShaders(const Device& device_, const std::string& cache_path,
-                         uint32_t spirv_target)
+LsfgShaders::LsfgShaders(const Device& device_, const std::string& dll_path)
     : device{device_.Handle()} {
-    ModuleSet set;
-    const DllStatus status = loadModules(cache_path, set);
-    if (status != DllStatus::Ok) {
-        SHADER_LOGE("Shader cache unusable (%s)", statusName(status));
+    ShaderModules code;
+    dll_status = loadShaderModules(dll_path, code);
+    if (dll_status != DllStatus::Ok) {
+        SHADER_LOGE("Failed to load LSFG 4 shaders from %s: %s",
+                    dll_path.c_str(), statusHint(dll_status));
         return;
     }
 
-    // Vulkan 1.1/1.2 compat: the cache is always built at the translator's
-    // native SPIR-V 1.6 (no device exists at import time), so lower each module
-    // to what THIS device accepts. A no-op on 1.3+ devices. Only the
-    // DXBC-translated chain is lowered: downgradeSpirv knows the capabilities
-    // DXVK emits, not whatever a precompiled vendor SPIR-V variant may carry,
-    // and relabelling one of those could hand the driver invalid SPIR-V.
-    uint32_t lowered = 0;
-    for (Module& module : set.modules) {
-        if (module.words.size() > 1 && module.words[1] > spirv_target) {
-            if (set.variant != Variant::DxbcTranslated) {
-                SHADER_LOGE("shader %u: precompiled SPIR-V 0x%x is above this device's 0x%x; not lowering",
-                            module.id, module.words[1], spirv_target);
-                return;
-            }
-            if (!downgradeSpirv(module.words, spirv_target)) {
-                SHADER_LOGE("shader %u: could not lower SPIR-V 0x%x to 0x%x",
-                            module.id, module.words[1], spirv_target);
-                return;
-            }
-            lowered++;
-        }
-    }
-    if (lowered)
-        SHADER_LOGI("Lowered %u modules to SPIR-V 0x%x for this device", lowered, spirv_target);
-
-    uint32_t wide = 0;
-    for (const Module& module : set.modules) {
-        uint32_t parts = spirvParts(module.words);
-        std::vector<VkShaderModule>& handles = modules[module.id];
-        for (uint32_t part = 0; part < parts; ++part) {
-            std::vector<uint32_t> words = module.words;
-            if (parts > 1 && !keepSpirvWrites(words, part, parts)) parts = 1;   // (never after the first part: all or none)
-            VkShaderModuleCreateInfo module_ci{};
-            module_ci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-            module_ci.codeSize = words.size() * sizeof(uint32_t);
-            module_ci.pCode = words.data();
-
-            VkShaderModule handle = VK_NULL_HANDLE;
-            if (vkd.CreateShaderModule(device, &module_ci, nullptr, &handle) != VK_SUCCESS) {
-                SHADER_LOGE("vkCreateShaderModule failed for shader %u", module.id);
-                Release();
-                return;
-            }
-            handles.push_back(handle);
-        }
-        wide += parts > 1;
+    std::vector<VkDescriptorSetLayoutBinding> bindings;
+    bindings.reserve(LSFG_BINDINGS.size());
+    for (uint32_t i = 0; i < LSFG_BINDINGS.size(); ++i) {
+        VkDescriptorSetLayoutBinding b{};
+        b.binding = i;
+        b.descriptorType = LSFG_BINDINGS[i].type;
+        b.descriptorCount = LSFG_BINDINGS[i].count;
+        b.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        bindings.push_back(b);
     }
 
-    valid = modules.size() == kShaderCount;
+    VkDescriptorSetLayoutCreateInfo set_ci{};
+    set_ci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    set_ci.bindingCount = static_cast<uint32_t>(bindings.size());
+    set_ci.pBindings = bindings.data();
+    if (vkd.CreateDescriptorSetLayout(device, &set_ci, nullptr, &set_layout) != VK_SUCCESS) {
+        SHADER_LOGE("vkCreateDescriptorSetLayout failed for LSFG 4 chain");
+        Release();
+        return;
+    }
+
+    const VkPushConstantRange push_range{
+        VK_SHADER_STAGE_COMPUTE_BIT,
+        0,
+        sizeof(LsfgPushConstants),
+    };
+    VkPipelineLayoutCreateInfo pl_ci{};
+    pl_ci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pl_ci.setLayoutCount = 1;
+    pl_ci.pSetLayouts = &set_layout;
+    pl_ci.pushConstantRangeCount = 1;
+    pl_ci.pPushConstantRanges = &push_range;
+    if (vkd.CreatePipelineLayout(device, &pl_ci, nullptr, &pipeline_layout) != VK_SUCCESS) {
+        SHADER_LOGE("vkCreatePipelineLayout failed for LSFG 4 chain");
+        Release();
+        return;
+    }
+
+    for (const auto& [id, words] : code) {
+        VkShaderModuleCreateInfo sm_ci{};
+        sm_ci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        sm_ci.codeSize = words.size() * sizeof(uint32_t);
+        sm_ci.pCode = words.data();
+        VkShaderModule module = VK_NULL_HANDLE;
+        if (vkd.CreateShaderModule(device, &sm_ci, nullptr, &module) != VK_SUCCESS) {
+            SHADER_LOGE("vkCreateShaderModule failed for LSFG 4 shader %u", id);
+            Release();
+            return;
+        }
+
+        VkComputePipelineCreateInfo cp_ci{};
+        cp_ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        cp_ci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        cp_ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        cp_ci.stage.module = module;
+        cp_ci.stage.pName = "main";
+        cp_ci.layout = pipeline_layout;
+
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        const VkResult res = vkd.CreateComputePipelines(device, VK_NULL_HANDLE, 1, &cp_ci,
+                                                        nullptr, &pipeline);
+        vkd.DestroyShaderModule(device, module, nullptr);
+        if (res != VK_SUCCESS) {
+            SHADER_LOGE("vkCreateComputePipelines failed for LSFG 4 shader %u (%d)", id, static_cast<int>(res));
+            Release();
+            return;
+        }
+        pipelines.emplace(id, pipeline);
+    }
+
+    valid = pipelines.size() == kShaderCount;
     if (valid) {
-        SHADER_LOGI("Created %zu LSFG shader modules, variant=%s, %u wide ones run in parts", modules.size(),
-                    variantName(set.variant), wide);
+        SHADER_LOGI("Created %zu LSFG 4 compute pipelines (single unified layout, 56 bindings)",
+                    pipelines.size());
     } else {
-        SHADER_LOGE("Expected %u shader modules, got %zu", kShaderCount, modules.size());
+        SHADER_LOGE("Expected %zu LSFG 4 pipelines, got %zu", kShaderCount, pipelines.size());
         Release();
     }
 }
 
-LsfgShaders::~LsfgShaders() {
-    Release();
-}
+LsfgShaders::~LsfgShaders() { Release(); }
 
 void LsfgShaders::Release() {
     if (device != VK_NULL_HANDLE) {
-        for (auto& [id, parts] : modules) {
-            for (const VkShaderModule module : parts) vkd.DestroyShaderModule(device, module, nullptr);
+        for (auto& [id, pipeline] : pipelines) {
+            if (pipeline) vkd.DestroyPipeline(device, pipeline, nullptr);
         }
+        if (pipeline_layout) vkd.DestroyPipelineLayout(device, pipeline_layout, nullptr);
+        if (set_layout) vkd.DestroyDescriptorSetLayout(device, set_layout, nullptr);
     }
-    modules.clear();
+    pipelines.clear();
+    pipeline_layout = VK_NULL_HANDLE;
+    set_layout = VK_NULL_HANDLE;
     valid = false;
 }
 
-const std::vector<VkShaderModule>& LsfgShaders::Get(uint32_t shader_id) const {
-    static const std::vector<VkShaderModule> none;
-    const auto it = modules.find(shader_id);
-    return it == modules.end() ? none : it->second;
+VkPipeline LsfgShaders::Pipeline(uint32_t shader_id) const {
+    const auto it = pipelines.find(shader_id);
+    return it != pipelines.end() ? it->second : VK_NULL_HANDLE;
 }
 
-}
+} // namespace lsfg

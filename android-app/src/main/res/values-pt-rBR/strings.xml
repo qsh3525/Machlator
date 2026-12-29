@@ -273,7 +273,7 @@
     <string name="checking_whether_there_is_an_arm64">Verificando se existe uma compilação arm64…</string>
     <string name="choose_a_file">Escolher um arquivo</string>
     <string name="choose_a_folder">Escolher uma pasta</string>
-    <string name="choose_lossless_dll">Escolher Lossless.dll</string>
+    <string name="choose_lossless_dll">Escolher lsfg-vk.dll</string>
     <string name="chord">Combinação</string>
     <string name="chord_all_together">Combinação: todas juntas</string>
     <string name="chosen_n">Escolhidos: %1$d</string>
@@ -394,7 +394,7 @@
     <string name="delete_files">Excluir arquivos</string>
     <string name="delete_game_note">Da biblioteca ou junto com os arquivos</string>
     <string name="delete_layout_question">Excluir “%1$s”?</string>
-    <string name="delete_lossless_dll">Excluir Lossless.dll?</string>
+    <string name="delete_lossless_dll">Excluir lsfg-vk.dll?</string>
     <string name="delete_machlator_s_settings_and_shader">Excluir as configurações e o cache de shaders do Machlator para ele</string>
     <string name="delete_saves_too">Excluir também os dados salvos</string>
     <string name="delete_the_driver">Excluir o driver?</string>
@@ -554,7 +554,7 @@
     <string name="frame_probe">Sonda de quadro</string>
     <string name="frames_between_the_game_s_own">Quadros entre os do próprio jogo: movimento mais suave, um quadro do jogo a mais de latência.</string>
     <string name="frames_go_to_the_screen_without">Os quadros vão para a tela sem esperar pela atualização (sem vsync, sem tearing).</string>
-    <string name="frames_inserted_between_the_game_s">Quadros inseridos entre os quadros do jogo, por um destes motores. LSFG (Lossless Scaling 3.1): seus shaders vêm do seu próprio Lossless.dll (na pasta do programa Lossless Scaling instalado pela Steam), que não faz parte do app. FSR 3.1 (AMD): integrado, não precisa de arquivo, mas só funciona enquanto o jogo amplia a imagem com o MetalFX (é de lá que vêm os vetores de movimento).</string>
+    <string name="frames_inserted_between_the_game_s">Quadros inseridos entre os quadros do jogo, por um destes motores. LSFG (LSFG 4 (v3.3)): seus shaders vêm do seu próprio lsfg-vk.dll (na pasta do programa Lossless Scaling instalado pela Steam), que não faz parte do app. FSR 3.1 (AMD): integrado, não precisa de arquivo, mas só funciona enquanto o jogo amplia a imagem com o MetalFX (é de lá que vêm os vetores de movimento).</string>
     <string name="free">"Livre: "</string>
     <string name="free_2">" · livre: "</string>
     <string name="free_and_open_source_machlator_contains">Gratuito e de código aberto. Machlator não contém arquivos de jogos: você joga suas próprias cópias dos jogos.</string>
@@ -961,17 +961,17 @@
     <string name="looking_at_valve_s_server">Consultando o servidor da Valve…</string>
     <string name="looking_for_games">Procurando jogos</string>
     <string name="looking_for_games_that_run_here">Procurando jogos que rodam aqui: %1$s de %2$s…</string>
-    <string name="lossless_dll_handed_over">Lossless.dll entregue</string>
-    <string name="lossless_dll_is_installed_in_components">Lossless.dll é instalado em Componentes</string>
-    <string name="lossless_dll_not_chosen_frame_generation">Lossless.dll não escolhido: a geração de quadros (LSFG) não está disponível</string>
+    <string name="lossless_dll_handed_over">lsfg-vk.dll entregue</string>
+    <string name="lossless_dll_is_installed_in_components">lsfg-vk.dll é instalado em Componentes</string>
+    <string name="lossless_dll_not_chosen_frame_generation">lsfg-vk.dll não escolhido: a geração de quadros (LSFG) não está disponível</string>
     <string name="low_latency">Baixa latência</string>
     <string name="low_latency_2">Baixa latência</string>
     <string name="lower_is_faster_higher_follows_fine">Menor é mais rápido; maior acompanha melhor os movimentos finos.</string>
-    <string name="lsfg_lossless_scaling_3_1_inserts">O LSFG (Lossless Scaling 3.1) insere quadros entre os quadros do jogo. Seus shaders vêm do seu próprio Lossless.dll, da pasta do programa Lossless Scaling instalado pela Steam; o arquivo não faz parte do app.</string>
+    <string name="lsfg_lossless_scaling_3_1_inserts">O LSFG (LSFG 4 (v3.3)) insere quadros entre os quadros do jogo. Seus shaders vêm do seu próprio lsfg-vk.dll, da pasta do programa Lossless Scaling instalado pela Steam; o arquivo não faz parte do app.</string>
     <string name="lsfg_mode">Modo LSFG</string>
     <string name="lsfg_multiplier">Multiplicador LSFG</string>
-    <string name="lsfg_needs_a_lossless_dll_chosen">LSFG precisa de um Lossless.dll escolhido no launcher (Componentes) antes do jogo começar</string>
-    <string name="lsfg_needs_a_lossless_dll_chosen_2">LSFG precisa de um Lossless.dll escolhido no launcher antes do jogo começar</string>
+    <string name="lsfg_needs_a_lossless_dll_chosen">LSFG precisa de um lsfg-vk.dll escolhido no launcher (Componentes) antes do jogo começar</string>
+    <string name="lsfg_needs_a_lossless_dll_chosen_2">LSFG precisa de um lsfg-vk.dll escolhido no launcher antes do jogo começar</string>
     <string name="mac_games_built_for_apple_silicon">Jogos para Mac desenvolvidos para Apple Silicon, rodando em seu telefone sem emulação de CPU.</string>
     <string name="mac_s_network_address">Endereço de rede do Mac</string>
     <string name="machlator_host_on_the_pc_and">Machlator Host no PC e este aplicativo são de versões diferentes. Atualize ambos.</string>
@@ -1067,7 +1067,7 @@
     <string name="no_limit">Sem limite</string>
     <string name="no_logs_to_delete">Não há registros para excluir</string>
     <string name="no_logs_yet">Ainda não há registros</string>
-    <string name="no_lossless_dll">sem Lossless.dll</string>
+    <string name="no_lossless_dll">sem lsfg-vk.dll</string>
     <string name="no_meta_json_and_no_so">sem meta.json nem .so com \"vulkan\" no nome</string>
     <string name="no_npu">", sem NPU: "</string>
     <string name="no_pc_answered_is_machlator_host">Nenhum PC respondeu. O Machlator Host está em execução? Digite o endereço dele abaixo se a rede descartar broadcasts.</string>
@@ -1729,7 +1729,7 @@
     <string name="this_image_holds_an_apfs_volume">Esta imagem contém um volume APFS. A leitura de APFS é nova, então a imagem permanece intacta: o jogo precisa de %1$s livres. Se o jogo não iniciar depois, a imagem ainda estará lá.</string>
     <string name="this_is_not_a_dmg_image">Esta não é uma imagem .dmg, ou não foi copiada inteira: falta o final. Compare o tamanho dela com o do original e copie de novo; retire a unidade do computador com \"Remover com segurança\".</string>
     <string name="this_is_not_an_archive_the">Este não é um arquivo que o aplicativo possa ler: são necessários .tzst, .tar, .tar.gz, .tar.xz, .zip ou .aar.</string>
-    <string name="this_is_not_lossless_dll_no">isto não é Lossless.dll (sem cabeçalho MZ ou arquivo pequeno demais)</string>
+    <string name="this_is_not_lossless_dll_no">isto não é lsfg-vk.dll (sem cabeçalho MZ ou arquivo pequeno demais)</string>
     <string name="this_name_is_reserved_for_caches">Este nome é reservado para caches, registros ou dados de acesso: %1$s</string>
     <string name="this_phone">" · este telefone"</string>
     <string name="this_run">Esta execução</string>
@@ -1908,7 +1908,7 @@
     <string name="without_pipeline_precaching">Sem criação antecipada de pipelines</string>
     <string name="without_steam_the_game_starts_offline">Sem Steam, o jogo inicia offline, sem conquistas, amigos ou partidas online.</string>
     <string name="works_under_suspicion">funciona, sob suspeita</string>
-    <string name="works_when_graphics_frame_generation_metalfx">Funciona quando Gráficos → Geração de quadros → MetalFX está escolhido no jogo. O quadro é construído sem a interface, entre dois quadros reais, e mostrado antes do novo (como o MetalFX faz); o próprio jogo desenha a interface por cima. MetalFX: como o jogo pretende, a partir dos vetores de movimento do jogo (com o upscaler MetalFX) e da profundidade; sem eles, a partir da câmera. Câmera: apenas pelo movimento da câmera (objetos em movimento ficam parados). LSFG: sobre o quadro sem a interface (precisa do Lossless.dll); o multiplicador acima pode ficar desligado. FSR 3.1: a geração de quadros da AMD sobre o quadro sem a interface, a partir dos vetores e da profundidade do jogo mais fluxo óptico (com o upscaler MetalFX; caso contrário, como MetalFX). Também pode ser alterado no jogo.</string>
+    <string name="works_when_graphics_frame_generation_metalfx">Funciona quando Gráficos → Geração de quadros → MetalFX está escolhido no jogo. O quadro é construído sem a interface, entre dois quadros reais, e mostrado antes do novo (como o MetalFX faz); o próprio jogo desenha a interface por cima. MetalFX: como o jogo pretende, a partir dos vetores de movimento do jogo (com o upscaler MetalFX) e da profundidade; sem eles, a partir da câmera. Câmera: apenas pelo movimento da câmera (objetos em movimento ficam parados). LSFG: sobre o quadro sem a interface (precisa do lsfg-vk.dll); o multiplicador acima pode ficar desligado. FSR 3.1: a geração de quadros da AMD sobre o quadro sem a interface, a partir dos vetores e da profundidade do jogo mais fluxo óptico (com o upscaler MetalFX; caso contrário, como MetalFX). Também pode ser alterado no jogo.</string>
     <string name="works_when_metalfx_is_the_upscaler">Funciona quando MetalFX é o upscaler escolhido no menu gráfico do jogo. Não está em uso agora.</string>
     <string name="writes_to_the_log_every_10">Grava no log, a cada 10 s, quais funções do jogo, do driver e do Machlator ocupam o tempo da CPU, thread por thread. Jogue em um mesmo lugar por cerca de um minuto e envie o log. Custa alguns por cento da CPU.</string>
     <string name="writes_what_every_pass_of_the">Grava no log o que cada passagem do próximo quadro desenhou e leu (linhas PROBE / PROBETEX), para uma imagem preta ou com defeito. O painel se fecha; a imagem trava por alguns segundos.</string>

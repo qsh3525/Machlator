@@ -1,13 +1,11 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
-
+//
 // SPDX-FileCopyrightText: Copyright 2025 lsfg-vk
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Ported into Bannerlator's compositor from WinNative (GPL-3.0-or-later),
-// whose LSFG port is credited to Camille LaVey / the Eden Emulator Project and
-// follows upstream lsfg-vk. Only the Vulkan dispatch differs: Bannerlator
-// resolves entry points through the renderer's own table (see lsfg_vkd.h).
+// Adapted for Machlator from Eden's refactored LSFG 4 implementation
+// (Camille LaVey / Eden Emulator Project, upstream lsfg-vk).
 
 #pragma once
 
@@ -27,27 +25,23 @@ constexpr VkFormat LSFG_DEFAULT_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr VkFormat LSFG_FLOW_FORMAT = VK_FORMAT_R8_UNORM;
 constexpr VkFormat LSFG_MOTION_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
 
+constexpr size_t LSFG_FRAMES = 2;
 constexpr size_t LSFG_HISTORY_SLOTS = 3;
+constexpr size_t LSFG_SOURCE_PERIOD = LSFG_FRAMES * LSFG_HISTORY_SLOTS;
+constexpr size_t LSFG_LEVELS = 7;
+constexpr size_t LSFG_BETA_LEVELS = 6;
+constexpr size_t LSFG_DELTA_LEVELS = 3;
 constexpr size_t LSFG_MAX_TARGETS = 7;
 constexpr size_t LSFG_MAX_GENERATIONS = 3;
-constexpr size_t LSFG_MIP_LEVELS = 7;
 
 constexpr size_t LSFG_GENERATION_SLOTS = LSFG_MAX_GENERATIONS * (LSFG_MAX_GENERATIONS + 1) / 2;
-constexpr size_t LSFG_BARRIER_CAPACITY = 32;
-
-constexpr std::array<uint32_t, 4> LSFG_ALPHA_SHADERS{290, 291, 292, 293};
-constexpr std::array<uint32_t, 5> LSFG_BETA_SHADERS{298, 299, 300, 301, 302};
-constexpr std::array<uint32_t, 5> LSFG_GAMMA_SHADERS{280, 282, 283, 284, 285};
-constexpr std::array<uint32_t, 10> LSFG_DELTA_SHADERS{280, 286, 287, 288, 289,
-                                                     281, 294, 295, 296, 297};
 
 [[nodiscard]] constexpr size_t LsfgGenerationSlot(size_t generation_count, size_t generation) {
     return (generation_count - 1) * generation_count / 2 + generation;
 }
 
 [[nodiscard]] constexpr float LsfgTimestamp(size_t generation, size_t generation_count) {
-    return static_cast<float>(generation + 1) /
-           static_cast<float>(generation_count + 1);
+    return static_cast<float>(generation + 1) / static_cast<float>(generation_count + 1);
 }
 
 [[nodiscard]] constexpr size_t LsfgSlotCount(size_t slot) {
@@ -68,10 +62,7 @@ public:
     Device() = default;
     Device(VkDevice device_, VkPhysicalDevice physical_device_);
 
-    [[nodiscard]] VkDevice Handle() const {
-        return device;
-    }
-
+    [[nodiscard]] VkDevice Handle() const { return device; }
     [[nodiscard]] uint32_t FindMemoryType(uint32_t bits, VkMemoryPropertyFlags properties) const;
 
 private:
@@ -91,15 +82,13 @@ public:
     Buffer(Buffer&& other) noexcept;
     Buffer& operator=(Buffer&& other) noexcept;
 
-    [[nodiscard]] VkBuffer Handle() const {
-        return buffer;
-    }
+    [[nodiscard]] VkBuffer Handle() const { return buffer; }
+    [[nodiscard]] bool Valid() const { return buffer != VK_NULL_HANDLE; }
+    [[nodiscard]] uint8_t* Mapped() { return static_cast<uint8_t*>(mapped); }
+    [[nodiscard]] const uint8_t* Mapped() const { return static_cast<const uint8_t*>(mapped); }
+    [[nodiscard]] VkDeviceSize Size() const { return size_; }
 
-    [[nodiscard]] bool Valid() const {
-        return buffer != VK_NULL_HANDLE;
-    }
-
-    void Upload(const void* data, size_t size);
+    void Upload(const void* data, size_t bytes);
 
 private:
     void Release();
@@ -108,15 +97,18 @@ private:
     VkBuffer buffer{VK_NULL_HANDLE};
     VkDeviceMemory memory{VK_NULL_HANDLE};
     void* mapped{nullptr};
+    VkDeviceSize size_{0};
 };
 
+// Image with optional array layers. When layers_ == 0, a single 2D image and 2D view
+// are created. When layers_ > 0, the main View() is VK_IMAGE_VIEW_TYPE_2D_ARRAY and
+// LayerView(layer) returns a 2D view of that single array layer.
+// written = false omits VK_IMAGE_USAGE_STORAGE_BIT (allows Mali AFBC compression on inputs).
 class LsfgImage {
 public:
     LsfgImage() = default;
-    // written = false (Machlator): only copied into and sampled, never written by a shader. A Mali GPU keeps an image
-    // with storage usage uncompressed.
     LsfgImage(const Device& device, VkExtent2D extent, VkFormat format = LSFG_DEFAULT_FORMAT,
-              bool written = true);
+              uint32_t layers_ = 0, bool written = true);
     ~LsfgImage();
 
     LsfgImage(const LsfgImage&) = delete;
@@ -124,33 +116,17 @@ public:
     LsfgImage(LsfgImage&& other) noexcept;
     LsfgImage& operator=(LsfgImage&& other) noexcept;
 
-    [[nodiscard]] VkImage Handle() const {
-        return image;
+    [[nodiscard]] VkImage Handle() const { return image; }
+    [[nodiscard]] VkImageView View() const { return view; }
+    [[nodiscard]] VkImageView LayerView(size_t layer) const {
+        return layer < layer_views.size() ? layer_views[layer] : VK_NULL_HANDLE;
     }
-
-    [[nodiscard]] VkImageView View() const {
-        return view;
-    }
-
-    [[nodiscard]] VkExtent2D Extent() const {
-        return extent;
-    }
-
-    [[nodiscard]] VkFormat Format() const {
-        return format;
-    }
-
-    [[nodiscard]] VkImageLayout Layout() const {
-        return layout;
-    }
-
-    [[nodiscard]] bool Valid() const {
-        return image != VK_NULL_HANDLE;
-    }
-
-    void SetLayout(VkImageLayout new_layout) {
-        layout = new_layout;
-    }
+    [[nodiscard]] uint32_t Layers() const { return layers; }
+    [[nodiscard]] VkExtent2D Extent() const { return extent; }
+    [[nodiscard]] VkFormat Format() const { return format; }
+    [[nodiscard]] VkImageLayout Layout() const { return layout; }
+    [[nodiscard]] bool Valid() const { return image != VK_NULL_HANDLE; }
+    void SetLayout(VkImageLayout new_layout) { layout = new_layout; }
 
 private:
     void Release();
@@ -158,32 +134,20 @@ private:
     VkDevice device{VK_NULL_HANDLE};
     VkImage image{VK_NULL_HANDLE};
     VkImageView view{VK_NULL_HANDLE};
+    std::vector<VkImageView> layer_views;
     VkDeviceMemory memory{VK_NULL_HANDLE};
     VkExtent2D extent{};
     VkFormat format{VK_FORMAT_UNDEFINED};
+    uint32_t layers{1};
     VkImageLayout layout{VK_IMAGE_LAYOUT_UNDEFINED};
 };
 
-using LsfgImagePair = std::array<LsfgImage, 2>;
-// A set whose size depends on the mode (lsfg-vk's v3.1 "quality" chain carries twice the images of v3.1p "performance" through alpha, beta, gamma and delta)
-using LsfgImageSet = std::vector<LsfgImage>;
-using LsfgImageHistory = std::array<LsfgImageSet, LSFG_HISTORY_SLOTS>;
-
-// The two chains of LSFG 3.1 (lsfg-vk framegen/v3.1_src and v3.1p_src, src/extract/extract.cpp's table): Bannerlator ported only performance, whose alpha,
-// beta, gamma and delta shaders are resources 280..302; quality's are the same passes 23 resources lower (257..279). Mipmaps (255) and generate (256) are shared
-struct LsfgMode {
-    bool quality{};
-    [[nodiscard]] size_t Wide() const { return quality ? 4 : 2; }   // images per history slot out of alpha (N)
-    [[nodiscard]] size_t Half() const { return quality ? 2 : 1; }   // alpha's first two temporaries; delta's second half (N / 2)
-    [[nodiscard]] uint32_t Id(uint32_t performance_id) const { return quality && performance_id >= 280u ? performance_id - 23u : performance_id; }
-};
-
+// Legacy 48-byte UBO cache + samplers, kept for LsfgSettle's precompiled SPIR-V passes.
 class LsfgResources {
 public:
     LsfgResources() = default;
     LsfgResources(const Device& device_, float flow_scale_)
         : device{&device_}, flow_scale{flow_scale_} {}
-
     ~LsfgResources();
 
     LsfgResources(const LsfgResources&) = delete;
@@ -193,113 +157,27 @@ public:
         VkSamplerAddressMode address_mode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
         VkCompareOp compare_op = VK_COMPARE_OP_NEVER, bool white_border = false);
 
-    [[nodiscard]] VkBuffer GetBuffer(float timestamp = 0.0f, bool first_iter = false,
-                                     bool first_iter_s = false);
-
-    [[nodiscard]] const LsfgImage& GetDummy(VkFormat format = LSFG_MOTION_FORMAT);
-
-    void PrepareDummies(VkCommandBuffer cmdbuf);
-
-    [[nodiscard]] static VkDeviceSize BufferSize();
+    [[nodiscard]] VkBuffer GetSettleBuffer(float timestamp);
+    [[nodiscard]] static VkDeviceSize SettleBufferSize();
 
 private:
     const Device* device{};
     float flow_scale{1.0f};
-
     std::map<uint64_t, VkSampler> samplers;
     std::map<uint64_t, Buffer> buffers;
-    std::map<uint32_t, LsfgImage> dummies;
-    bool dummies_ready{};
 };
 
-class LsfgBarriers {
-public:
-    explicit LsfgBarriers(VkCommandBuffer cmdbuf_) : cmdbuf{cmdbuf_} {
-        barriers.reserve(LSFG_BARRIER_CAPACITY);
-    }
-
-    LsfgBarriers& WriteToRead(LsfgImage& image);
-    LsfgBarriers& ReadToWrite(LsfgImage& image);
-    LsfgBarriers& WriteToRead(LsfgImage* image);
-    LsfgBarriers& ReadToWrite(LsfgImage* image);
-    LsfgBarriers& DiscardToWrite(VkImage image);
-
-    template <typename Range>
-    LsfgBarriers& WriteToReadAll(Range& images) {
-        for (auto& image : images) {
-            WriteToRead(image);
-        }
-        return *this;
-    }
-
-    template <typename Range>
-    LsfgBarriers& ReadToWriteAll(Range& images) {
-        for (auto& image : images) {
-            ReadToWrite(image);
-        }
-        return *this;
-    }
-
-    template <typename Range>
-    LsfgBarriers& WriteToReadFirst(Range& images, size_t n) {
-        for (size_t i = 0; i < n; ++i) WriteToRead(images[i]);
-        return *this;
-    }
-
-    template <typename Range>
-    LsfgBarriers& ReadToWriteFirst(Range& images, size_t n) {
-        for (size_t i = 0; i < n; ++i) ReadToWrite(images[i]);
-        return *this;
-    }
-
-    void Build();
-
-private:
-    LsfgBarriers& Push(LsfgImage& image, VkAccessFlags src_access, VkAccessFlags dst_access);
-
-    VkCommandBuffer cmdbuf;
-    std::vector<VkImageMemoryBarrier> barriers;
-};
-
+// Helper for precompiled single-descriptor-per-binding passes (LsfgSettle).
 class LsfgDescriptorWriter {
 public:
     explicit LsfgDescriptorWriter(VkDescriptorSet set_) : set{set_} {}
 
     LsfgDescriptorWriter& AddSampler(VkSampler sampler);
+    LsfgDescriptorWriter& AddSampledView(VkImageView view);
     LsfgDescriptorWriter& AddSampledImage(const LsfgImage& image);
-    LsfgDescriptorWriter& AddSampledImage(const LsfgImage* image);
     LsfgDescriptorWriter& AddStorageImage(const LsfgImage& image);
     LsfgDescriptorWriter& AddStorageView(VkImageView view);
     LsfgDescriptorWriter& AddUniformBuffer(VkBuffer buffer, VkDeviceSize size);
-
-    template <typename Range>
-    LsfgDescriptorWriter& AddSampledImages(const Range& images) {
-        for (const auto& image : images) {
-            AddSampledImage(image);
-        }
-        return *this;
-    }
-
-    template <typename Range>
-    LsfgDescriptorWriter& AddStorageImages(const Range& images) {
-        for (const auto& image : images) {
-            AddStorageImage(image);
-        }
-        return *this;
-    }
-
-    template <typename Range>
-    LsfgDescriptorWriter& AddSampledFirst(const Range& images, size_t n) {
-        for (size_t i = 0; i < n; ++i) AddSampledImage(images[i]);
-        return *this;
-    }
-
-    template <typename Range>
-    LsfgDescriptorWriter& AddStorageFirst(const Range& images, size_t n) {
-        for (size_t i = 0; i < n; ++i) AddStorageImage(images[i]);
-        return *this;
-    }
-
     void Build(const Device& device);
 
 private:
@@ -314,14 +192,10 @@ private:
 
 using LsfgBindings = std::initializer_list<std::pair<uint32_t, VkDescriptorType>>;
 
-class LsfgShaders;
-
+// Compute pass built from raw SPIR-V words (used by LsfgSettle).
 class LsfgPass {
 public:
     LsfgPass() = default;
-    LsfgPass(const Device& device, const LsfgShaders& shaders, uint32_t shader_id,
-             LsfgBindings bindings);
-    // Machlator: a pass of our own, from SPIR-V in the library (LsfgSettle).
     LsfgPass(const Device& device, const uint32_t* spirv, size_t bytes, LsfgBindings bindings);
     ~LsfgPass();
 
@@ -330,45 +204,28 @@ public:
     LsfgPass(LsfgPass&& other) noexcept;
     LsfgPass& operator=(LsfgPass&& other) noexcept;
 
-    [[nodiscard]] VkDescriptorSetLayout SetLayout() const {
-        return descriptor_set_layout;
-    }
-
-    [[nodiscard]] uint32_t DescriptorCount() const {
-        return descriptor_count;
-    }
-
-    [[nodiscard]] bool Valid() const {
-        return !pipelines.empty();
-    }
-
-    // The whole pass over one set of descriptors: every part of a wide shader, else the one there is (LsfgShaders::Get).
-    void Dispatch(VkCommandBuffer cmdbuf, VkDescriptorSet set, uint32_t groups_x, uint32_t groups_y) const;
-    [[nodiscard]] size_t Parts() const { return pipelines.size(); }
-    void BindPipeline(VkCommandBuffer cmdbuf, size_t part) const;
-    void BindSet(VkCommandBuffer cmdbuf, VkDescriptorSet set) const;
+    [[nodiscard]] VkDescriptorSetLayout SetLayout() const { return descriptor_set_layout; }
+    [[nodiscard]] bool Valid() const { return pipeline != VK_NULL_HANDLE; }
+    void Dispatch(VkCommandBuffer cmdbuf, VkDescriptorSet set, uint32_t groups_x,
+                  uint32_t groups_y) const;
 
 private:
-    void Build(const std::vector<VkShaderModule>& modules, LsfgBindings bindings);
     void Release();
 
     VkDevice device{VK_NULL_HANDLE};
     VkDescriptorSetLayout descriptor_set_layout{VK_NULL_HANDLE};
     VkPipelineLayout pipeline_layout{VK_NULL_HANDLE};
-    std::vector<VkPipeline> pipelines;
-    uint32_t descriptor_count{};
+    VkPipeline pipeline{VK_NULL_HANDLE};
 };
 
-[[nodiscard]] VkDescriptorPool CreateLsfgDescriptorPool(const Device& device, uint32_t max_sets);
+[[nodiscard]] VkDescriptorPool CreateLsfgDescriptorPool(
+    const Device& device, uint32_t max_sets,
+    std::initializer_list<VkDescriptorPoolSize> pool_sizes);
 
 [[nodiscard]] std::vector<VkDescriptorSet> AllocateLsfgDescriptorSets(
     const Device& device, VkDescriptorPool pool, VkDescriptorSetLayout layout, uint32_t count);
 
-[[nodiscard]] std::vector<VkDescriptorSet> AllocateLsfgDescriptorSets(
-    const Device& device, VkDescriptorPool pool,
-    const std::vector<VkDescriptorSetLayout>& layouts);
-
 [[nodiscard]] VkSampler CreateLsfgSampler(const Device& device, VkSamplerAddressMode address_mode,
                                           VkCompareOp compare_op, bool white_border);
 
-}
+} // namespace lsfg

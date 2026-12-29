@@ -64,7 +64,6 @@ LICENSE_FILES = [
     (ROOT / "LICENSE", "LICENSE.txt"),
     (ROOT / "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
     (ROOT / "runtime" / "third_party" / "lsfg" / "LICENSE", "GPL-3.0.txt"),
-    (ROOT / "runtime" / "third_party" / "dxbc" / "LICENSE.md", "DXVK-zlib.txt"),
     (ROOT / "runtime" / "third_party" / "fsr3" / "LICENSE.txt", "AMD-FidelityFX-MIT.txt"),
     (ROOT / "runtime" / "third_party" / "fsr4lite" / "AMD-FidelityFX-SDK-MIT.txt", "AMD-FidelityFX-SDK-MIT.txt"),
 ]
@@ -263,16 +262,12 @@ def link_and_strip(objs: list[Path], link_flags: list[str], name: str, version_n
 def build_lsfg(out: Path, version_name: str) -> None:
     """Compiles and links libmlr_lsfg.so from the add_library(mlr_lsfg ...) list of android-app/CMakeLists.txt."""
     third = ROOT / "runtime" / "third_party"
-    dxbc_inc = [f"-I{third / 'dxbc' / 'include' / d}" for d in ("dxbc", "spirv", "util", "dxvk")]
     base = ["-std=c++17", "-O2", *ARCH_FLAGS, "-fPIC", "-fexceptions", "-frtti", "-fvisibility=hidden", "-w",
             "-DNDEBUG", "-gline-tables-only", "-fno-omit-frame-pointer"]
     sources = cmake_sources("mlr_lsfg")
-    dxbc_src = [s for s in sources if (third / "dxbc") in s.parents]
-    lsfg_src = [s for s in sources if s not in dxbc_src]
-    objs = compile_units(dxbc_src, base + dxbc_inc, {}, "mlr_lsfg_dxbc")
-    objs += compile_units(
-        lsfg_src,
-        base + dxbc_inc + [
+    objs = compile_units(
+        sources,
+        base + [
             f"-I{third / 'lsfg'}",
             "-DVK_NO_PROTOTYPES=1",
             "-DVK_USE_PLATFORM_ANDROID_KHR",

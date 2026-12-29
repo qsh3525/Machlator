@@ -1101,7 +1101,7 @@ class LibraryActivity : Activity(), TurnedScreen {
         val fg = ui.panel()
         fg.addView(ui.header("", str(R.string.frame_generation), "LSFG"))
         val dll = Components.lsfgDll(this)
-        fg.addView(componentRow("Lossless.dll",
+        fg.addView(componentRow("lsfg-vk.dll",
             if (dll.exists()) str(R.string.installed_4) + sizeText(dll.length())
             else str(R.string.not_installed_lsfg_frame_generation_is),
             null,

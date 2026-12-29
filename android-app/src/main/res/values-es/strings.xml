@@ -275,7 +275,7 @@
     <string name="checking_whether_there_is_an_arm64">Comprobando si hay una compilación arm64…</string>
     <string name="choose_a_file">Elegir un archivo</string>
     <string name="choose_a_folder">Elegir una carpeta</string>
-    <string name="choose_lossless_dll">Elegir Lossless.dll</string>
+    <string name="choose_lossless_dll">Elegir lsfg-vk.dll</string>
     <string name="chord">Combinación</string>
     <string name="chord_all_together">Combinación: todas juntas</string>
     <string name="chosen_n">Elegidos: %1$d</string>
@@ -396,7 +396,7 @@
     <string name="delete_files">Eliminar archivos</string>
     <string name="delete_game_note">De la biblioteca o junto con sus archivos</string>
     <string name="delete_layout_question">¿Eliminar «%1$s»?</string>
-    <string name="delete_lossless_dll">¿Eliminar Lossless.dll?</string>
+    <string name="delete_lossless_dll">¿Eliminar lsfg-vk.dll?</string>
     <string name="delete_machlator_s_settings_and_shader">Eliminar los ajustes y la caché de sombreadores de Machlator para él</string>
     <string name="delete_saves_too">Eliminar también las partidas guardadas</string>
     <string name="delete_the_driver">¿Eliminar el controlador?</string>
@@ -555,7 +555,7 @@
     <string name="frame_probe">Sonda de fotograma</string>
     <string name="frames_between_the_game_s_own">Fotogramas entre los propios del juego: movimiento más fluido, un fotograma del juego más de latencia.</string>
     <string name="frames_go_to_the_screen_without">Los fotogramas van a la pantalla sin esperar a que se actualice (sin vsync, sin cortes).</string>
-    <string name="frames_inserted_between_the_game_s">Fotogramas insertados entre los fotogramas del juego, por uno de estos motores. LSFG (Lossless Scaling 3.1): sus sombreadores salen de su propio Lossless.dll (en la carpeta del programa Lossless Scaling instalado con Steam), que no forma parte de la aplicación. FSR 3.1 (AMD): integrado, no necesita archivos, pero funciona solo mientras el juego amplía la imagen con MetalFX (de ahí salen sus vectores de movimiento).</string>
+    <string name="frames_inserted_between_the_game_s">Fotogramas insertados entre los fotogramas del juego, por uno de estos motores. LSFG (LSFG 4 (v3.3)): sus sombreadores salen de su propio lsfg-vk.dll (en la carpeta del programa Lossless Scaling instalado con Steam), que no forma parte de la aplicación. FSR 3.1 (AMD): integrado, no necesita archivos, pero funciona solo mientras el juego amplía la imagen con MetalFX (de ahí salen sus vectores de movimiento).</string>
     <string name="free">"Libre: "</string>
     <string name="free_2">" · libre: "</string>
     <string name="free_and_open_source_machlator_contains">Gratis y de código abierto. Machlator no contiene archivos de juegos: juegas tus propias copias de los juegos.</string>
@@ -963,17 +963,17 @@
     <string name="looking_at_valve_s_server">Consultando el servidor de Valve…</string>
     <string name="looking_for_games">Buscando juegos</string>
     <string name="looking_for_games_that_run_here">Buscando juegos que se ejecutan aquí: %1$s de %2$s…</string>
-    <string name="lossless_dll_handed_over">Lossless.dll entregado</string>
-    <string name="lossless_dll_is_installed_in_components">Lossless.dll se instala en Componentes</string>
-    <string name="lossless_dll_not_chosen_frame_generation">Lossless.dll no elegido: la generación de fotogramas (LSFG) no está disponible</string>
+    <string name="lossless_dll_handed_over">lsfg-vk.dll entregado</string>
+    <string name="lossless_dll_is_installed_in_components">lsfg-vk.dll se instala en Componentes</string>
+    <string name="lossless_dll_not_chosen_frame_generation">lsfg-vk.dll no elegido: la generación de fotogramas (LSFG) no está disponible</string>
     <string name="low_latency">Baja latencia</string>
     <string name="low_latency_2">Baja latencia</string>
     <string name="lower_is_faster_higher_follows_fine">Más bajo es más rápido; más alto sigue mejor los movimientos finos.</string>
-    <string name="lsfg_lossless_scaling_3_1_inserts">LSFG (Lossless Scaling 3.1) inserta fotogramas entre los fotogramas del juego. Sus sombreadores salen de su propio Lossless.dll, de la carpeta del programa Lossless Scaling instalado con Steam; el archivo no forma parte de la aplicación.</string>
+    <string name="lsfg_lossless_scaling_3_1_inserts">LSFG (LSFG 4 (v3.3)) inserta fotogramas entre los fotogramas del juego. Sus sombreadores salen de su propio lsfg-vk.dll, de la carpeta del programa Lossless Scaling instalado con Steam; el archivo no forma parte de la aplicación.</string>
     <string name="lsfg_mode">Modo LSFG</string>
     <string name="lsfg_multiplier">Multiplicador LSFG</string>
-    <string name="lsfg_needs_a_lossless_dll_chosen">LSFG necesita un Lossless.dll elegido en el lanzador (Componentes) antes de que comience el juego</string>
-    <string name="lsfg_needs_a_lossless_dll_chosen_2">LSFG necesita un Lossless.dll elegido en el lanzador antes de que comience el juego</string>
+    <string name="lsfg_needs_a_lossless_dll_chosen">LSFG necesita un lsfg-vk.dll elegido en el lanzador (Componentes) antes de que comience el juego</string>
+    <string name="lsfg_needs_a_lossless_dll_chosen_2">LSFG necesita un lsfg-vk.dll elegido en el lanzador antes de que comience el juego</string>
     <string name="mac_games_built_for_apple_silicon">Juegos de Mac creados para Apple Silicon que se ejecutan en tu teléfono sin emulación de CPU.</string>
     <string name="mac_s_network_address">Dirección de red de Mac</string>
     <string name="machlator_host_on_the_pc_and">Machlator Host en el PC y esta aplicación tienen versiones diferentes. Actualiza ambos.</string>
@@ -1069,7 +1069,7 @@
     <string name="no_limit">Sin límite</string>
     <string name="no_logs_to_delete">No hay registros para eliminar</string>
     <string name="no_logs_yet">Aún no hay registros</string>
-    <string name="no_lossless_dll">sin Lossless.dll</string>
+    <string name="no_lossless_dll">sin lsfg-vk.dll</string>
     <string name="no_meta_json_and_no_so">sin meta.json ni .so con \"vulkan\" en su nombre</string>
     <string name="no_npu">", sin NPU: "</string>
     <string name="no_pc_answered_is_machlator_host">Ningún PC respondió. ¿Se está ejecutando Machlator Host? Introduzca su dirección abajo si la red descarta las difusiones (broadcast).</string>
@@ -1733,7 +1733,7 @@
     <string name="this_image_holds_an_apfs_volume">Esta imagen contiene un volumen APFS. La lectura de APFS es nueva, así que la imagen se conserva intacta: el juego necesita %1$s libres. Si después el juego no se inicia, la imagen seguirá ahí.</string>
     <string name="this_is_not_a_dmg_image">Esta no es una imagen .dmg, o no se copió entera: falta el final. Compare su tamaño con el del original y cópiela de nuevo; retire la unidad del ordenador con \"Quitar de forma segura\".</string>
     <string name="this_is_not_an_archive_the">Este no es un archivo que la aplicación pueda leer: se necesitan .tzst, .tar, .tar.gz, .tar.xz, .zip o .aar.</string>
-    <string name="this_is_not_lossless_dll_no">esto no es Lossless.dll (no hay encabezado MZ o el archivo es demasiado pequeño)</string>
+    <string name="this_is_not_lossless_dll_no">esto no es lsfg-vk.dll (no hay encabezado MZ o el archivo es demasiado pequeño)</string>
     <string name="this_name_is_reserved_for_caches">Este nombre está reservado para cachés, registros o datos de inicio de sesión: %1$s</string>
     <string name="this_phone">" · este teléfono"</string>
     <string name="this_run">Esta ejecución</string>
@@ -1913,7 +1913,7 @@
     <string name="without_pipeline_precaching">Sin creación anticipada de canalizaciones</string>
     <string name="without_steam_the_game_starts_offline">Sin Steam, el juego comienza sin conexión: sin logros, amigos ni juego en línea.</string>
     <string name="works_under_suspicion">funciona, bajo sospecha</string>
-    <string name="works_when_graphics_frame_generation_metalfx">Funciona cuando en el juego se elige Gráficos → Generación de fotogramas → MetalFX. El fotograma se construye sin la interfaz, entre dos reales, y se muestra antes del nuevo (como hace MetalFX); el propio juego dibuja la interfaz encima. MetalFX: como pretende el juego, a partir de los vectores de movimiento del juego (con el escalador MetalFX) y de la profundidad; sin ellos, a partir de la cámara. Cámara: solo a partir del movimiento de la cámara (los objetos en movimiento se quedan quietos). LSFG: sobre el fotograma sin la interfaz (necesita Lossless.dll); el multiplicador de arriba puede quedar apagado. FSR 3.1: la generación de fotogramas de AMD sobre el fotograma sin la interfaz, a partir de los vectores y la profundidad del juego más flujo óptico (con el escalador MetalFX; si no, como MetalFX). También se puede cambiar en el juego.</string>
+    <string name="works_when_graphics_frame_generation_metalfx">Funciona cuando en el juego se elige Gráficos → Generación de fotogramas → MetalFX. El fotograma se construye sin la interfaz, entre dos reales, y se muestra antes del nuevo (como hace MetalFX); el propio juego dibuja la interfaz encima. MetalFX: como pretende el juego, a partir de los vectores de movimiento del juego (con el escalador MetalFX) y de la profundidad; sin ellos, a partir de la cámara. Cámara: solo a partir del movimiento de la cámara (los objetos en movimiento se quedan quietos). LSFG: sobre el fotograma sin la interfaz (necesita lsfg-vk.dll); el multiplicador de arriba puede quedar apagado. FSR 3.1: la generación de fotogramas de AMD sobre el fotograma sin la interfaz, a partir de los vectores y la profundidad del juego más flujo óptico (con el escalador MetalFX; si no, como MetalFX). También se puede cambiar en el juego.</string>
     <string name="works_when_metalfx_is_the_upscaler">Funciona cuando MetalFX es el escalador elegido en el menú de gráficos del juego; no está en uso ahora.</string>
     <string name="writes_to_the_log_every_10">Escribe en el registro, cada 10 s, qué funciones del juego, del controlador y de Machlator ocupan el tiempo de la CPU, hilo por hilo. Juegue en un mismo lugar durante un minuto aproximadamente y envíe el registro. Cuesta un pequeño porcentaje de la CPU.</string>
     <string name="writes_what_every_pass_of_the">Escribe en el registro lo que dibujó y leyó cada pasada del siguiente fotograma (líneas PROBE / PROBETEX), para una imagen negra o con fallos. El panel se cierra; la imagen va a tirones durante unos segundos.</string>

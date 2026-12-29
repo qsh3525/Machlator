@@ -259,11 +259,7 @@ internal object PicturePage {
             if (choice() == FrameGenChoice.LSFG) live.frameGen = live.lsfgMultiplier
             apply()
         }.row
-        lsfgRows += h.selectRow(str(R.string.lsfg_mode), "", listOf(str(R.string.performance_2), str(R.string.quality)),
-            if (live.fgPerformance) 0 else 1) { i ->
-            live.fgPerformance = i == 0
-            apply()
-        }.row
+        // LSFG 4 (lsfg-vk.dll) uses a single unified shader network, so no performance/quality mode toggle is shown.
         lsfgRows += h.selectRow(str(R.string.motion_field_resolution),
             str(R.string.lower_is_faster_higher_follows_fine),
             LiveSettings.FG_FLOW_VALUES.map { "$it %" }, LiveSettings.FG_FLOW_VALUES.indexOf(live.fgFlow).coerceAtLeast(0)) { i ->
