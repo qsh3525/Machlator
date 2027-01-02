@@ -457,7 +457,14 @@ internal object ControlsPage {
     private fun gyro(h: OverlayHost, item: OverlayItem) {
         val live = h.live
         val extras = ArrayList<OverlayRow>()
-        fun paint() = extras.forEach { it.shown = live.gyroMode != 0 }
+        val advanced = ArrayList<OverlayRow>()
+        fun paint() {
+            val on = live.gyroMode != 0
+            extras.forEach { it.shown = on }
+            advanced.forEach { it.shown = on && live.gyroAdvanced }
+        }
+        // Stick-based gyro only.
+        val turnsStick = h.controls().selected.type != ControlProfile.Type.KBM || PhysicalGamepad.devices().isNotEmpty()
         h.selectRow(str(R.string.gyroscope_aiming),
             str(R.string.marked_buttons_only_while_a_button),
             LiveSettings.GYRO_LABELS, live.gyroMode.coerceIn(0, 2)) { i ->
@@ -478,6 +485,39 @@ internal object ControlsPage {
             h.save()
             h.onPadChanged()
         }.first
+        extras += h.switchRow(str(R.string.advanced_gyro_settings), "", live.gyroAdvanced) { on ->
+            live.gyroAdvanced = on
+            h.save()
+            paint()
+        }.first
+        if (turnsStick) {
+            advanced += h.selectRow(str(R.string.gyroscope_stick), str(R.string.gyro_stick_hint),
+                LiveSettings.GYRO_STICK_LABELS, live.gyroStick.coerceIn(0, 1)) { i ->
+                live.gyroStick = i
+                h.save()
+                h.onPadChanged()
+            }.row
+        }
+        advanced += h.selectRow(str(R.string.gyroscope_smoothing), str(R.string.gyro_smoothing_hint),
+            listOf(str(R.string.off_2), str(R.string.light), str(R.string.strong)),
+            LiveSettings.GYRO_SMOOTHS.indexOf(live.gyroSmooth).coerceAtLeast(0)) { i ->
+            live.gyroSmooth = LiveSettings.GYRO_SMOOTHS[i]
+            h.save()
+            h.onPadChanged()
+        }.row
+        fun percentRow(title: String, hint: String, min: Int, max: Int, step: Int, value: Int, set: (Int) -> Unit) {
+            advanced += h.sliderRow(title, hint, min, max, value, step, { "$it %" },
+                onChange = { v -> set(v); h.onPadChanged() },
+                onDone = { h.save() }).first
+        }
+        if (turnsStick) {
+            percentRow(str(R.string.gyro_game_dead_zone), str(R.string.gyro_game_dead_zone_hint), 0, 40, 5, live.gyroSkip) { live.gyroSkip = it }
+            percentRow(str(R.string.gyroscope_curve), str(R.string.gyro_curve_hint), 50, 300, 10, live.gyroCurve) { live.gyroCurve = it }
+            advanced += h.sliderRow(str(R.string.gyroscope_top_speed), str(R.string.gyro_top_speed_hint), 0, 300, live.gyroTop, 10,
+                { if (it == 0) str(R.string.auto) else "$it °/s" },
+                onChange = { v -> live.gyroTop = v; h.onPadChanged() },
+                onDone = { h.save() }).first
+        }
         paint()
     }
 }

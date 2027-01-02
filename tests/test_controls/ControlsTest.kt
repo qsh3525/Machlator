@@ -1,8 +1,7 @@
 // PC test of the on-screen controls: the layout file (reading version 1, writing version 2, import / export), the
 // built-in layouts, the editor's undo and snapping, and what fingers do (ControlsEngine) with a sink that records.
-// And what a connected keyboard and mouse do (KeyMouseLogic), and a controller in their place (PadMouseLogic). Compiled
-// with ControlModel.kt, ControlsEngine.kt, KeyMouseLogic.kt and PadMouseLogic.kt by run_controls_test.py; no Android
-// class is involved.
+// And what a connected keyboard and mouse do (KeyMouseLogic), a controller in their place (PadMouseLogic), and the
+// gyroscope (GyroStick, GyroTilt). Compiled with the Android-free sources by run_controls_test.py.
 package com.K1rAQu.Machlator
 
 import kotlin.math.abs
@@ -813,6 +812,86 @@ private fun testShooterPad() {
     e.enabled = true
 }
 
+/** One second of repeated readings (200 samples). */
+private fun Tilt.hold(from: Long, x: Float, y: Float, z: Float, n: Int = 200, shake: Float = 0f): Long {
+    for (i in 1..n) turn(from + i * 5_000_000L, x + if (i % 2 == 0) shake else -shake, y, z)
+    return from + n * 5_000_000L
+}
+
+/** [Tilt] and [AimButton] tests. */
+private fun testTilt() {
+    val r = 0.6f
+    // Player space: upright, tilted, flat.
+    val h = kotlin.math.sqrt(0.5f)
+    for ((up, turn) in listOf(floatArrayOf(0f, 9.8f, 0f) to floatArrayOf(0f, -r, 0f), floatArrayOf(0f, 6.9f, 6.9f) to floatArrayOf(0f, -r * h, -r * h), floatArrayOf(0f, 0f, 9.8f) to floatArrayOf(0f, 0f, -r))) {
+        val t = Tilt(); t.gravity(1, up[0], up[1], up[2], false)
+        t.hold(1, turn[0], turn[1], turn[2])
+        check(abs(t.right - r) < 0.01f && abs(t.up) < 0.01f, "a turn to the right aims right however the phone is held: ${t.right}, ${t.up}")
+    }
+    // Pitch, no gravity, stop.
+    val t = Tilt(); t.hold(1, r, 0f, 0f); check(abs(t.up - r) < 0.01f && abs(t.right) < 0.01f, "tilting the top towards oneself looks up")
+    t.stop(); check(t.up == 0f, "stopped: nothing aims")
+    // Roll ignored.
+    Tilt().let { it.gravity(1, 0f, 9.8f, 0f, false); it.hold(1, 0f, 0f, r); check(abs(it.right) < 0.001f, "leaning like a wheel is no turn") }
+    // Display rotation.
+    eq(Tilt.turned(1, 1f, 2f), -2f to 1f, "turned 90 degrees")
+    eq(Tilt.turned(3, 1f, 2f), 2f to -1f, "turned 270 degrees")
+    eq(Tilt.turned(0, 1f, 2f), 1f to 2f, "not turned")
+
+    // Rest calibration.
+    val d = Tilt()
+    var at = d.hold(1, 0.03f, -0.02f, 0.01f)
+    check(abs(d.rest[0] - 0.03f) < 0.001f && abs(d.rest[1] + 0.02f) < 0.001f, "half a second still: the error is its rest: ${d.rest.toList()}")
+    at = d.hold(at, 0.03f, -0.02f, 0.01f)
+    check(abs(d.up) < 0.001f && abs(d.right) < 0.001f, "and taken off from then on")
+    // Hand vs table.
+    val hand = Tilt(); hand.hold(1, 0.06f, 0f, 0f, n = 600, shake = 0.012f)
+    check(hand.rest[0] == 0f && hand.up > 0.03f, "slow aiming in a hand: not put right, still aiming: ${hand.up}")
+    // Fast turn.
+    Tilt().let { it.turn(1, 0f, 0f, 0f); it.turn(5_000_001, 1f, 0f, 0f); check(abs(it.up - 1f) < 0.01f, "a quick movement aims at once") }
+    // Smoothing.
+    Tilt().let {
+        it.smooth = 0.06f
+        it.turn(1, 0f, 0f, 0f)
+        it.turn(5_000_001, 0.06f, 0f, 0f)
+        check(it.up > 0f && it.up < 0.03f, "a slow turn is evened out: ${it.up}")
+        it.stop()
+        it.turn(1, 0f, 0f, 0f)
+        it.turn(5_000_001, 1f, 0f, 0f)
+        check(abs(it.up - 1f) < 0.01f, "a quick turn still comes at once with smoothing: ${it.up}")
+    }
+
+    // Stick compensation.
+    fun stick(x: Float, y: Float, r: Float, u: Float, ratio: Float = 1f, dead: Float = 0.25f, curve: Float = 1f) =
+        Tilt.stick(x, y, r, u, ratio, dead, 60f, curve)
+    fun same(a: Pair<Float, Float>, x: Float, y: Float, what: String) =
+        check(abs(a.first - x) < 0.01f && abs(a.second - y) < 0.01f, "$what: got $a, want $x to $y")
+    same(stick(0.1f, 0.6f, 0f, 0f), 0.1f, 0.6f, "nothing moves: the thumb's stick stays, inside the dead zone too")
+    stick(0f, 0f, 0.02f, 0f).let { check(it.first in 0.25f..0.28f && it.second == 0f, "the smallest movement gets past the dead zone: $it") }
+    stick(0f, 0f, 0f, 0.02f).let { check(it.second in -0.28f..-0.25f, "up is less, as with every stick: $it") }
+    same(stick(0f, 0f, 1.0472f, 0f), 1f, 0f, "a degree a second for a degree a second")
+    same(stick(0f, 0f, 0.5236f, 0f, 2f), 1f, 0f, "at twice the ratio")
+    same(stick(0f, 0f, 9f, 0f), 1f, 0f, "no more than a whole stick")
+    for (c in listOf(1f, 1.5f, 2f)) {
+        same(stick(0.6f, 0f, 0.001f, 0f, curve = c), 0.6f, 0f, "no jump where the movement begins, curve $c")
+        same(stick(-0.3f, 0.9f, 0.001f, 0f, curve = c), -0.3f, 0.9f, "and with both axes, curve $c")
+    }
+    check(stick(0.6f, 0f, 0.3f, 0f).first > 0.75f && stick(0.6f, 0f, -0.3f, 0f).first < 0.5f, "with the thumb and against it")
+    same(stick(1f, 1f, 0.01f, 0f), 1f, 1f, "in the corner it stays")
+    // Defaults.
+    same(Tilt.stick(0.1f, 0.2f, 1.2f, -0.6f, 1f, 0f, ControlsEngine.GYRO_TOP, 1f), 0.6f, 0.45f, "defaults: the turn over the full rate")
+    check(abs(Tilt.steps(Math.toRadians(50.0).toFloat(), 0.02f, 2f, 20f) - 40f) < 0.01f, "mouse steps for a turn")
+
+    // Aim button.
+    val aim = AimButton()
+    check(!aim.read("l2", 0, 0.11f, 0f), "a trigger barely touched does not aim")
+    check(aim.read("l2", 0, 0.12f, 0f), "a light press aims")
+    check(aim.read("l2", 0, 0.07f, 0f), "and holds a little past letting go")
+    check(!aim.read("l2", 0, 0.05f, 0f), "let go properly, it stops")
+    check(aim.read("r1", 1 shl 5, 0f, 0f) && !aim.read("l1", 1 shl 5, 0f, 0f), "the marked button by its place")
+    check(aim.read("always", 0, 0f, 0f), "always aims")
+}
+
 private fun testGyro() {
     val recK = Recorder()
     val k = engineFor(profile(ControlProfile.Type.KBM, ControlTemplates.mouse("aim", 1, "Aim", 0.5f, 0.5f, 0f, 0f, 6f,
@@ -849,8 +928,15 @@ private fun testGyro() {
     g.gyroMode = ControlsEngine.GYRO_ALWAYS
     g.gyro(1.2f, -0.6f, 0.02f)
     check(abs(recP.pad[3] - 0.5f) < 1e-3f && abs(recP.pad[4] + 0.25f) < 1e-3f, "a gamepad layout gets the right stick")
+    g.gyroStick = ControlsEngine.GYRO_STICK_LEFT
+    g.gyro(1.2f, -0.6f, 0.02f)
+    check(abs(recP.pad[1] - 0.5f) < 1e-3f && abs(recP.pad[2] + 0.25f) < 1e-3f &&
+        abs(recP.pad[3]) < 1e-3f && abs(recP.pad[4]) < 1e-3f, "left stick chosen: the left stick turns and the right one stays")
+    g.gyroStick = ControlsEngine.GYRO_STICK_RIGHT
+    g.gyro(1.2f, -0.6f, 0.02f)
+    check(abs(recP.pad[3] - 0.5f) < 1e-3f && abs(recP.pad[4] + 0.25f) < 1e-3f && abs(recP.pad[1]) < 1e-3f, "right stick chosen again: back to the right stick")
     g.gyro(0.001f, 0f, 0.02f)
-    eq(recP.pad[3], 0f, "sensor noise is not a turn")
+    check(abs(recP.pad[3]) < 0.001f && recP.pad[4] == 0f, "sensor noise is a whisper now, not a turn: ${recP.pad[3]}")
     g.gyro(1.2f, 0f, 0.02f)
     g.gyroMode = ControlsEngine.GYRO_OFF
     g.gyro(0f, 0f, 0f)
@@ -1434,13 +1520,21 @@ private fun testGyroStick() {
     g.turn(1.2f, -0.6f)
     check(abs(last[3] - 0.8f) < 1e-4f && abs(last[4] - 0.15f) < 1e-4f, "always: half the full rate to the right is half a stick more: $last")
     eq(last[0], 5f, "the buttons stay as they are")
+    g.stick = ControlsEngine.GYRO_STICK_LEFT
+    g.state(5, 0.1f, 0.2f, 0.3f, 0.4f, 0f, 1f)
+    g.turn(1.2f, -0.6f)
+    check(abs(last[1] - 0.6f) < 1e-4f && abs(last[2] + 0.05f) < 1e-4f && last[3] == 0.3f && last[4] == 0.4f,
+        "left stick chosen: the turn goes to the left stick and the right stays: $last")
+    g.stick = ControlsEngine.GYRO_STICK_RIGHT
+    g.state(5, 0.1f, 0.2f, 0.3f, 0.4f, 0f, 1f)
+    g.turn(1.2f, -0.6f)
     g.turn(9f, 9f)
-    eq(last.subList(3, 5), listOf(1f, 1f), "no more than a whole stick")
+    check(abs(kotlin.math.hypot(last[3], last[4]) - 1f) < 1e-3f && last[3] > 0.6f && last[4] > 0.6f, "no more than a whole stick: $last")
     g.turn(0.005f, -0.005f)
-    eq(last.subList(3, 5), listOf(0.3f, 0.4f), "a controller at rest: its noise moves nothing")
+    check(abs(last[3] - 0.302f) < 1e-3f && abs(last[4] - 0.398f) < 1e-3f, "a controller at rest: its noise is a whisper now, not nothing: $last")
     val before = sent
     g.turn(0.004f, 0.003f)
-    eq(sent, before, "and sends nothing")
+    eq(sent, before + 1, "and the whisper still goes out")
     g.sens = 50
     g.invertX = true
     g.turn(1.2f, 0f)
@@ -1462,6 +1556,22 @@ private fun testGyroStick() {
     plays = false
     g.turn(1.3f, 0f)
     eq(last[3], 0f, "the panel is open: it lets go")
+    // Controller smoothing.
+    run {
+        var out = listOf<Float>()
+        fun controller() = GyroStick({ _, _, _, rx, ry, _, _ -> out = listOf(rx, ry) }).apply {
+            mode = ControlsEngine.GYRO_ALWAYS
+            smooth = 0.06f
+        }
+        val slow = controller()
+        slow.turn(0.06f, 0f, 0.005f)
+        check(out[0] > 0f && out[0] < 0.015f, "a slow controller turn is evened out: $out")
+        val quick = controller()
+        quick.turn(1.2f, 0f, 0.005f)
+        check(abs(out[0] - 0.5f) < 0.01f, "a quick controller turn still comes at once: $out")
+        quick.turn(1.2f, 0f, 0f)
+        check(abs(out[0] - 0.5f) < 0.01f, "a turn without a time is not smoothed: $out")
+    }
     // A DualSense: x right, y up, z towards the player. Turned to the right it turns about -y.
     eq(GyroStick.turnOf(0x054c, 0.5f, -0.7f, 0.1f), 0.7f to 0.5f, "turned right and its far side up")
     // SDL for Nintendo's: x = -y / 3, y = z / 3.
@@ -1907,6 +2017,7 @@ fun main() {
     testShooterKbm()
     testShooterPad()
     testGyro()
+    testTilt()
     testPointer()
     testHardwareKeys()
     testKeyboard()

@@ -21,6 +21,8 @@ import java.util.Locale
  * "look right" is the turn about the screen's vertical axis, "look up" the tilt of the screen's top towards the
  * player (the screen is a window: tilting its top towards oneself points it up).
  *
+ * Device readings pass through [Tilt] (GyroTilt.kt).
+ *
  * With a real controller it is that one's own gyroscope, when Android offers it (DualSense, DualShock 4, Switch Pro), and
  * the turn goes to its right stick ([toPad], GyroStick). A controller that is part of the device, as on a handheld console,
  * turns with the screen: there it is the device's. So does a telescopic controller clamped to the phone, or any other
@@ -37,11 +39,18 @@ class GyroAim(
         const val PERIOD_US = 5000
     }
 
-    /** Where the readings come from now. */
-    private class Source(val manager: SensorManager, val sensor: Sensor, val controller: InputDevice?, val toPad: Boolean)
+    /** Reading source; [gravity] for device gyro. */
+    private class Source(val manager: SensorManager, val sensor: Sensor, val controller: InputDevice?, val toPad: Boolean,
+        val gravity: Sensor? = null)
 
     /** What each controller says while it lies still, by its id: kept while the game is out of sight. */
     private val rests = HashMap<Int, GyroRest>()
+
+    /** Device gyro in player space. */
+    private val tilt = Tilt()
+    /** Smoothing time, seconds. */
+    var smooth = 0.02f
+        set(v) { field = v; tilt.smooth = v }
 
     private var source: Source? = null
     private var lastNs = 0L
@@ -65,14 +74,21 @@ class GyroAim(
         }
         if (want == null) return
         lastNs = 0L
+        tilt.smooth = smooth
+        tilt.stop()
         // SENSOR_DELAY_GAME is 50 a second: fewer than the frames drawn, so the aim moved in steps.
-        if (runCatching { want.manager.registerListener(this, want.sensor, PERIOD_US) }.getOrDefault(false)) source = want
+        if (runCatching { want.manager.registerListener(this, want.sensor, PERIOD_US) }.getOrDefault(false)) {
+            source = want
+            // Up sensor.
+            want.gravity?.let { runCatching { want.manager.registerListener(this, it, 20_000) } }
+        }
     }
 
     fun stop() {
         val was = source ?: return
         source = null
         runCatching { was.manager.unregisterListener(this) }  // the controller may be gone
+        tilt.stop()
         onTurn(0f, 0f, 0f, was.toPad)
     }
 
@@ -84,7 +100,8 @@ class GyroAim(
 
     private fun ofDevice(toPad: Boolean): Source? {
         val m = activity.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return null
-        return m.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { Source(m, it, null, toPad) }
+        val up = m.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: m.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        return m.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { Source(m, it, null, toPad, up) }
     }
 
     /** Android 12 can throw for controllers without sensors: there only those known to have them are asked. */
@@ -98,9 +115,19 @@ class GyroAim(
 
     override fun onSensorChanged(e: SensorEvent) {
         val from = source ?: return
+        if (e.values.size < 3) return
+        val rotation = activity.display?.rotation ?: Surface.ROTATION_90
+        if (e.sensor.type != Sensor.TYPE_GYROSCOPE) {
+            // Up vector.
+            if (from.controller == null) {
+                val (sx, sy) = Tilt.turned(rotation, e.values[0], e.values[1])
+                tilt.gravity(e.timestamp, sx, sy, e.values[2], e.sensor.type == Sensor.TYPE_ACCELEROMETER)
+            }
+            return
+        }
         val dt = if (lastNs == 0L) 0f else ((e.timestamp - lastNs) / 1e9f).coerceIn(0f, 0.1f)
         lastNs = e.timestamp
-        if (dt <= 0f || e.values.size < 3) return
+        if (dt <= 0f) return
         val gx = e.values[0]
         val gy = e.values[1]
         if (from.controller != null) {
@@ -113,17 +140,10 @@ class GyroAim(
             onTurn(yaw - rest.yaw, pitch - rest.pitch, dt, true)
             return
         }
-        // A vector of the phone in screen axes (x right, y up), by how the picture is turned.
-        val sx: Float
-        val sy: Float
-        when (activity.display?.rotation ?: Surface.ROTATION_90) {
-            Surface.ROTATION_90 -> { sx = -gy; sy = gx }
-            Surface.ROTATION_180 -> { sx = -gx; sy = -gy }
-            Surface.ROTATION_270 -> { sx = gy; sy = -gx }
-            else -> { sx = gx; sy = gy }
-        }
-        // Turning about "up" by the right-hand rule swings the screen's face to the right, so the view goes left.
-        onTurn(-sy, sx, dt, from.toPad)
+        // Device axes to player space.
+        val (sx, sy) = Tilt.turned(rotation, gx, gy)
+        val d = tilt.turn(e.timestamp, sx, sy, e.values[2])
+        onTurn(tilt.right, tilt.up, d, from.toPad)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

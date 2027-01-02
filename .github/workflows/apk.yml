@@ -1,0 +1,77 @@
+# Builds a signed APK from any branch (and on demand from Actions -> Build APK).
+# The APK is uploaded as the workflow artifact machlator-apk.
+# Signed with the fork's key: the MACHLATOR_KEYSTORE secret (base64 of the keystore),
+# decoded to work/debug.keystore, the path tools/build_apk.py signs with by default.
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      MACHLATOR_FULL_SPEED: "1"
+      MACHLATOR_PINNED_KOTLIN: "1"  # the version tools/toolchain.py names, not the one this runner came with
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Toolchain cache (JDK, Kotlin, Android SDK / NDK)
+        uses: actions/cache@v4
+        with:
+          path: .deps
+          key: apk-toolchain-${{ runner.os }}-${{ hashFiles('tools/toolchain.py') }}
+          restore-keys: |
+            apk-toolchain-${{ runner.os }}-
+
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.MACHLATOR_KEYSTORE }}
+        run: |
+          [ -n "$KEYSTORE" ] || { echo "::error::The secret MACHLATOR_KEYSTORE (base64 of the signing keystore) is not set"; exit 1; }
+          mkdir -p work
+          printf '%s' "$KEYSTORE" | base64 -d > work/debug.keystore
+
+      - name: Build APK
+        run: python3 tools/build_apk.py --keep-version --accept-licenses
+
+      - name: Name the APK
+        run: |
+          version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android-app/src/main/AndroidManifest.xml)
+          mkdir -p out
+          cp work/Machlator.apk "out/Machlator-${version}-${GITHUB_SHA::7}.apk"
+          (cd out && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Verify signing certificate
+        run: |
+          expected="35:75:35:65:4B:29:67:5F:B0:78:EE:5D:56:36:B6:D3:C0:B2:CA:61:FE:7B:6E:2C:67:6D:30:43:0E:D4:25:4B"
+          apksigner=$(find .deps "${ANDROID_HOME:-/nonexistent}" -path '*build-tools*' -name apksigner -type f 2>/dev/null | sort | tail -1)
+          cert=$("$apksigner" verify --print-certs work/Machlator.apk 2>/dev/null | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d '\r' | xargs)
+          keytool_bin=$(find .deps "${JAVA_HOME:-/nonexistent}" -name keytool -type f -path '*/bin/*' 2>/dev/null | sort | head -1)
+          [ -n "$keytool_bin" ] || keytool_bin=$(command -v keytool)
+          kfp=$("$keytool_bin" -list -v -keystore work/debug.keystore -storepass android 2>/dev/null | sed -n 's/.*SHA256: //p' | head -1 | tr -d '\r' | xargs)
+          echo "signing cert: $cert"
+          echo "keystore cert: $kfp"
+          # apksigner prints the digest with colons in some versions, without in others: compare without them.
+          got=$(printf '%s' "$cert" | tr -d ': \r' | tr '[:lower:]' '[:upper:]' | xargs)
+          want=$(printf '%s' "$expected" | tr -d ': \r' | tr '[:lower:]' '[:upper:]' | xargs)
+          [ "$got" = "$want" ] || { echo "::error::signing cert [$cert] keystore cert [$kfp] expected [$expected]"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: machlator-apk
+          path: out/*
+          if-no-files-found: error

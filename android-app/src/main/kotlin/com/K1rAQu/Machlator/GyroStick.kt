@@ -123,7 +123,6 @@ class GyroStick(
     private val plays: () -> Boolean = { true },
 ) : PadOutput {
     companion object {
-        private const val AIM_TRIGGER = 0.3f
         private const val NINTENDO = 0x057e
 
         /**
@@ -142,6 +141,24 @@ class GyroStick(
     var sensY = 100
     var invertX = false
     var invertY = false
+    /** Dead zone, percent. */
+    var skip = 0
+    /** Top speed, °/s; 0 = default. */
+    var top = 0
+    /** Stick curve, percent. */
+    var curve = 100
+    /** Target stick (GYRO_STICK_*). */
+    var stick = ControlsEngine.GYRO_STICK_RIGHT
+
+    /** Aim trigger latch. */
+    private val aim = AimButton()
+
+    /** Slow-turn smoother. */
+    private val soft = Smoother()
+    /** Smoothing time, seconds; 0 = off. */
+    var smooth: Float
+        get() = soft.smooth
+        set(v) { soft.smooth = v }
 
     private var buttons = 0
     private var lx = 0f
@@ -150,11 +167,12 @@ class GyroStick(
     private var ry = 0f
     private var lt = 0f
     private var rt = 0f
-    private var gx = 0f
-    private var gy = 0f
+    /** Turn rates, rad/s. */
+    private var rateX = 0f
+    private var rateY = 0f
 
     private fun active(): Boolean =
-        plays() && (mode == ControlsEngine.GYRO_ALWAYS || mode == ControlsEngine.GYRO_MARKED && lt >= AIM_TRIGGER)
+        plays() && (mode == ControlsEngine.GYRO_ALWAYS || mode == ControlsEngine.GYRO_MARKED && aim.read("l2", buttons, lt, rt))
 
     override fun state(buttons: Int, lx: Float, ly: Float, rx: Float, ry: Float, lt: Float, rt: Float) {
         this.buttons = buttons
@@ -165,26 +183,37 @@ class GyroStick(
         this.lt = lt
         this.rt = rt
         if (!active()) {
-            gx = 0f
-            gy = 0f
+            soft.reset()
+            rateX = 0f
+            rateY = 0f
         }
         send()
     }
 
-    /** The controller turns: to the right and with its far side up, in rad/s. Zeros when nobody listens any more. */
-    fun turn(yawRight: Float, pitchUp: Float) {
-        fun part(v: Float, invert: Boolean, speed: Float): Float {
-            if (abs(v) < ControlsEngine.GYRO_NOISE) return 0f
-            return (v * (if (invert) -1f else 1f) * speed / ControlsEngine.GYRO_FULL_RATE).coerceIn(-1f, 1f)
+    /** Controller turn, rad/s; [dt] for smoothing. */
+    fun turn(yawRight: Float, pitchUp: Float, dt: Float = 0f) {
+        if (!active()) {
+            soft.reset()
+            if (rateX == 0f && rateY == 0f) return
+            rateX = 0f
+            rateY = 0f
+            send()
+            return
         }
-        val on = active()
-        val x = if (on) part(yawRight, invertX, sens / 100f) else 0f
-        val y = if (on) part(pitchUp, invertY, sens / 100f * sensY / 100f) else 0f
-        if (x == gx && y == gy) return
-        gx = x
-        gy = y
+        val (turnX, turnY) = soft.apply(yawRight, pitchUp, dt)
+        val x = turnX * (if (invertX) -1f else 1f) * sens / 100f
+        val y = turnY * (if (invertY) -1f else 1f) * sens / 100f * sensY / 100f
+        if (x == rateX && y == rateY) return
+        rateX = x
+        rateY = y
         send()
     }
 
-    private fun send() = out.state(buttons, lx, ly, (rx + gx).coerceIn(-1f, 1f), (ry + gy).coerceIn(-1f, 1f), lt, rt)
+    /** Sends state with gyro turn added to the selected stick. */
+    private fun send() {
+        val left = stick == ControlsEngine.GYRO_STICK_LEFT
+        val (x, y) = Tilt.stick(if (left) lx else rx, if (left) ly else ry, rateX, -rateY, 1f, skip / 100f,
+            if (top > 0) top.toFloat() else ControlsEngine.GYRO_TOP, curve / 100f)
+        if (left) out.state(buttons, x, y, rx, ry, lt, rt) else out.state(buttons, lx, ly, x, y, lt, rt)
+    }
 }
