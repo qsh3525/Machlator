@@ -196,7 +196,8 @@ class ControlsEngine(private val sink: ControlSink) {
         /** Gyroscope: mouse points per radian, and the rate (rad/s) that is a full stick, at 100 %. */
         const val GYRO_POINTS_PER_RAD = 900f
         const val GYRO_FULL_RATE = 2.4f
-        const val GYRO_NOISE = 0.012f
+        /** Fallback stick top speed, °/s. */
+        val GYRO_TOP = Math.toDegrees(GYRO_FULL_RATE.toDouble()).toFloat()
         /** The mouse mode: a touch no longer than this that stays within [TAP_SLOP_UNITS] is a click. */
         const val TAP_MS = 250L
         const val TAP_SLOP_UNITS = 2f
@@ -212,6 +213,9 @@ class ControlsEngine(private val sink: ControlSink) {
         const val GYRO_OFF = 0
         const val GYRO_MARKED = 1
         const val GYRO_ALWAYS = 2
+        /** Gyro target stick. */
+        const val GYRO_STICK_RIGHT = 0
+        const val GYRO_STICK_LEFT = 1
     }
 
     /** A control as it is on this screen: the element plus its place in pixels and its state. */
@@ -318,6 +322,14 @@ class ControlsEngine(private val sink: ControlSink) {
     var gyroSensY = 100
     var gyroInvertX = false
     var gyroInvertY = false
+    /** Dead zone, percent. */
+    var gyroSkip = 0
+    /** Top speed, °/s; 0 = default. */
+    var gyroTop = 0
+    /** Stick curve, percent. */
+    var gyroCurve = 100
+    /** Target stick (GYRO_STICK_*). */
+    var gyroStick = GYRO_STICK_RIGHT
     /** Maps a point of the view to the game picture (0..1); null: the view is the picture. */
     var toGame: ((Float, Float) -> Pair<Float, Float>)? = null
 
@@ -626,8 +638,13 @@ class ControlsEngine(private val sink: ControlSink) {
                 ry += s.y * out
             }
         }
-        rx += gyroX
-        ry += gyroY
+        // Add gyro turn to selected stick (pitch inverted).
+        if (gyroRateX != 0f || gyroRateY != 0f) {
+            val left = gyroStick == GYRO_STICK_LEFT
+            val moved = Tilt.stick(if (left) lx else rx, if (left) ly else ry, gyroRateX, -gyroRateY, 1f,
+                gyroSkip / 100f, if (gyroTop > 0) gyroTop.toFloat() else GYRO_TOP, gyroCurve / 100f)
+            if (left) { lx = moved.first; ly = moved.second } else { rx = moved.first; ry = moved.second }
+        }
         val l = hypot(lx, ly).coerceAtLeast(1f)  // no longer than 1
         val r = hypot(rx, ry).coerceAtLeast(1f)
         val now = nextPad
@@ -1513,8 +1530,9 @@ class ControlsEngine(private val sink: ControlSink) {
 
     // ---------------------------------------------------------------- gyroscope
 
-    private var gyroX = 0f
-    private var gyroY = 0f
+    /** Current gyro turn, rad/s. */
+    private var gyroRateX = 0f
+    private var gyroRateY = 0f
 
     private fun gyroToStick(): Boolean = gyroMode != GYRO_OFF && !isKbm
 
@@ -1527,28 +1545,28 @@ class ControlsEngine(private val sink: ControlSink) {
     /**
      * The phone turns: [yawRight] and [pitchUp] in rad/s as the player sees them (turning the screen to the right,
      * tilting its top towards oneself), over [dt] seconds. A keyboard-and-mouse layout gets mouse movement, a
-     * controller layout the right stick.
+     * controller layout the chosen stick ([gyroStick], the right stick by default).
      */
     fun gyro(yawRight: Float, pitchUp: Float, dt: Float) {
         if (!gyroActive()) {
-            if (gyroX != 0f || gyroY != 0f) {
-                gyroX = 0f
-                gyroY = 0f
+            if (gyroRateX != 0f || gyroRateY != 0f) {
+                gyroRateX = 0f
+                gyroRateY = 0f
                 padDirty = true
                 flushPad()
             }
             return
         }
         val k = gyroSens / 100f
-        val yaw = (if (abs(yawRight) < GYRO_NOISE) 0f else yawRight) * (if (gyroInvertX) -1f else 1f)
-        val pitch = (if (abs(pitchUp) < GYRO_NOISE) 0f else pitchUp) * (if (gyroInvertY) -1f else 1f) * gyroSensY / 100f
+        val yaw = yawRight * (if (gyroInvertX) -1f else 1f)
+        val pitch = pitchUp * (if (gyroInvertY) -1f else 1f) * gyroSensY / 100f
         if (isKbm) {
             val dx = yaw * GYRO_POINTS_PER_RAD * k * dt
             val dy = -pitch * GYRO_POINTS_PER_RAD * k * dt
             if (dx != 0f || dy != 0f) sink.mouseMove(dx, dy)
         } else {
-            gyroX = (yaw * k / GYRO_FULL_RATE).coerceIn(-1f, 1f)
-            gyroY = (pitch * k / GYRO_FULL_RATE).coerceIn(-1f, 1f)
+            gyroRateX = yaw * k
+            gyroRateY = pitch * k
             padDirty = true
             flushPad()
         }
@@ -1586,8 +1604,8 @@ class ControlsEngine(private val sink: ControlSink) {
             s.x = 0f
             s.y = 0f
         }
-        gyroX = 0f
-        gyroY = 0f
+        gyroRateX = 0f
+        gyroRateY = 0f
         cursorButton = -1
         cursorPending = false
         cursorTapped = false

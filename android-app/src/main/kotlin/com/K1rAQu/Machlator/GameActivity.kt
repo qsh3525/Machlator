@@ -1382,7 +1382,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             controlsView.pointerView,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT),
         )
-        gyroAim = GyroAim(this) { yaw, pitch, dt, toPad -> if (toPad) gyroStick.turn(yaw, pitch) else controlsView.gyro(yaw, pitch, dt) }
+        gyroAim = GyroAim(this) { yaw, pitch, dt, toPad -> if (toPad) gyroStick.turn(yaw, pitch, dt) else controlsView.gyro(yaw, pitch, dt) }
         // A connected keyboard and mouse: the mouse's arrow lies over the controls, under the panel and the editor.
         keyMouse = KeyboardMouse(this, surfaceView, gamePlays = { gameTakesInput() }, runtimeAlive = { launched && !gameReturned },
             onUsed = { keyMouseUsed() }, onSettings = { if (settingsPanel.isShown) settingsPanel.hide() else openSettings() })
@@ -1620,12 +1620,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         controlsView.baseAlpha = live.padOpacity / 100f
         controlsView.scale = live.padScale / 100f
         controlsView.hapticLevel = live.padHaptics
-        controlsView.setGyro(live.gyroMode, live.gyroSens, live.gyroSensY, live.gyroInvertX, live.gyroInvertY)
+        controlsView.setGyro(live.gyroMode, live.gyroSens, live.gyroSensY, live.gyroInvertX, live.gyroInvertY,
+            live.gyroSkip, live.gyroTop, live.gyroCurve, live.gyroStick)
         gyroStick.mode = live.gyroMode
         gyroStick.sens = live.gyroSens
         gyroStick.sensY = live.gyroSensY
         gyroStick.invertX = live.gyroInvertX
         gyroStick.invertY = live.gyroInvertY
+        gyroStick.skip = live.gyroSkip
+        gyroStick.top = live.gyroTop
+        gyroStick.curve = live.gyroCurve
+        gyroStick.stick = live.gyroStick
+        gyroStick.smooth = live.gyroSmooth / 1000f
+        if (::gyroAim.isInitialized) gyroAim.smooth = live.gyroSmooth / 1000f
         applyGyro()
     }
 

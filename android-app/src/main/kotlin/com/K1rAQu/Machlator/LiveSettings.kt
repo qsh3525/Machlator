@@ -109,6 +109,18 @@ class LiveSettings {
     var gyroSensY = 100
     var gyroInvertX = false
     var gyroInvertY = false
+    /** Smoothing, ms (0/20/60). */
+    var gyroSmooth = 20
+    /** Dead zone, percent. */
+    var gyroSkip = 0
+    /** Top speed, °/s; 0 = auto. */
+    var gyroTop = 0
+    /** Stick curve, percent. */
+    var gyroCurve = 100
+    /** Target stick: 0 = right, 1 = left. */
+    var gyroStick = 0
+    /** Advanced gyro options shown. */
+    var gyroAdvanced = false
     /** The HUD over the game: not this game's, one for all of them ([save] keeps it in its own file). */
     var hud = HudSettings()
         private set
@@ -301,6 +313,12 @@ class LiveSettings {
         p.setProperty(K_GYRO_SENS_Y, gyroSensY.toString())
         p.setProperty(K_GYRO_INVERT_X, gyroInvertX.toString())
         p.setProperty(K_GYRO_INVERT_Y, gyroInvertY.toString())
+        p.setProperty(K_GYRO_SMOOTH, gyroSmooth.toString())
+        p.setProperty(K_GYRO_SKIP, gyroSkip.toString())
+        p.setProperty(K_GYRO_TOP, gyroTop.toString())
+        p.setProperty(K_GYRO_CURVE, gyroCurve.toString())
+        p.setProperty(K_GYRO_STICK, gyroStick.toString())
+        p.setProperty(K_GYRO_ADVANCED, gyroAdvanced.toString())
         p.setProperty(K_LSFG_MULT, lsfgMultiplier.toString())
         p.setProperty(K_SPATIAL, spatialUpscaler.toString())
         p.setProperty(K_SPATIAL_SHARP, spatialSharpness.toString())
@@ -344,6 +362,8 @@ class LiveSettings {
         const val PAD_SCALE_MAX = 140
         val HAPTIC_LABELS get() = listOf(str(R.string.off_2), str(R.string.light), str(R.string.strong))
         val GYRO_LABELS get() = listOf(str(R.string.off_2), str(R.string.marked_buttons), str(R.string.always))
+        /** Right, left. */
+        val GYRO_STICK_LABELS get() = listOf(str(R.string.right_stick), str(R.string.left_stick))
         const val SCHEME_PAD = 0
         const val SCHEME_TOUCH = 1
         val SCHEME_LABELS get() = listOf(str(R.string.gamepad), str(R.string.touch))
@@ -474,6 +494,14 @@ class LiveSettings {
         private const val K_GYRO_SENS_Y = "gyro_sens_y"
         private const val K_GYRO_INVERT_X = "gyro_invert_x"
         private const val K_GYRO_INVERT_Y = "gyro_invert_y"
+        private const val K_GYRO_SMOOTH = "gyro_smooth"
+        private const val K_GYRO_SKIP = "gyro_skip"
+        private const val K_GYRO_TOP = "gyro_top"
+        private const val K_GYRO_CURVE = "gyro_curve"
+        private const val K_GYRO_STICK = "gyro_stick"
+        private const val K_GYRO_ADVANCED = "gyro_advanced"
+        /** Smoothing values, ms. */
+        val GYRO_SMOOTHS = listOf(0, 20, 60)
         private const val K_LSFG_MULT = "lsfg_multiplier"
         private const val K_SPATIAL = "spatial_upscaler"
         private const val K_SPATIAL_SHARP = "spatial_sharpness"
@@ -642,6 +670,12 @@ class LiveSettings {
             s.gyroSensY = int(K_GYRO_SENS_Y, 100).let(SensSteps::stored)
             s.gyroInvertX = bool(K_GYRO_INVERT_X, false)
             s.gyroInvertY = bool(K_GYRO_INVERT_Y, false)
+            s.gyroSmooth = int(K_GYRO_SMOOTH, 20).let { if (it in GYRO_SMOOTHS) it else 20 }
+            s.gyroSkip = int(K_GYRO_SKIP, 0).coerceIn(0, 40)
+            s.gyroTop = int(K_GYRO_TOP, 0).coerceAtLeast(0)
+            s.gyroCurve = int(K_GYRO_CURVE, 100).coerceIn(50, 300)
+            s.gyroStick = int(K_GYRO_STICK, 0).coerceIn(0, 1)
+            s.gyroAdvanced = bool(K_GYRO_ADVANCED, false)
             s.frameGen = int(K_FRAME_GEN, 0).let { if (it in FRAME_GEN_VALUES) it else 0 }
             s.fgFlow = int(K_FG_FLOW, 50).let { if (it in FG_FLOW_VALUES) it else 50 }
             s.fgPerformance = bool(K_FG_PERF, true)

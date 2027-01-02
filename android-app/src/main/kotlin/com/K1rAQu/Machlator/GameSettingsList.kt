@@ -488,6 +488,16 @@ class GameSettingsList(private val activity: Activity, private val ui: UiKit, pr
         sens("gysy", str(R.string.gyroscope_speed_up_down), str(R.string.gyroscope_speed_up_down_hint), { live.gyroSensY }, { gyro() }) { live.gyroSensY = it }
         toggle("gyy", str(R.string.invert_up_down), "", false, { live.gyroInvertY }, { gyro() }) { live.gyroInvertY = it }
         toggle("gyx", str(R.string.invert_left_right), "", false, { live.gyroInvertX }, { gyro() }) { live.gyroInvertX = it }
+        toggle("gyad", str(R.string.advanced_gyro_settings), "", false, { live.gyroAdvanced }, { gyro() }) { live.gyroAdvanced = it }
+        fun advanced() = gyro() && live.gyroAdvanced
+        choice("gyst", str(R.string.gyroscope_stick), str(R.string.gyro_stick_hint), LiveSettings.GYRO_STICK_LABELS, 0,
+            { live.gyroStick }, { advanced() }) { live.gyroStick = it }
+        choice("gysm", str(R.string.gyroscope_smoothing), str(R.string.gyro_smoothing_hint), listOf(str(R.string.off_2), str(R.string.light), str(R.string.strong)), 1,
+            { LiveSettings.GYRO_SMOOTHS.indexOf(live.gyroSmooth).coerceAtLeast(0) }, { advanced() }) { live.gyroSmooth = LiveSettings.GYRO_SMOOTHS[it] }
+        percent("gysk", str(R.string.gyro_game_dead_zone), str(R.string.gyro_game_dead_zone_hint), 0, 40, 5, 0, { live.gyroSkip }, { advanced() }) { live.gyroSkip = it }
+        percent("gycu", str(R.string.gyroscope_curve), str(R.string.gyro_curve_hint), 50, 300, 10, 100, { live.gyroCurve }, { advanced() }) { live.gyroCurve = it }
+        add("gytop", str(R.string.gyroscope_top_speed), Control.Slider(0, 300, 10, 0, { if (it == 0) str(R.string.auto) else "$it °/s" }, { live.gyroTop }) { live.gyroTop = it },
+            { str(R.string.gyro_top_speed_hint) }) { advanced() }
 
         group = "HUD"
         add("hud", str(R.string.hud_over_the_game), Control.Action { host.openLibrary(LibraryActivity.TAB_HUD) }, { str(R.string.hud_for_all_games) })

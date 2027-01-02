@@ -823,6 +823,17 @@
     <string name="gyroscope_speed">Gyroscope speed</string>
     <string name="gyroscope_speed_up_down">Gyroscope speed up / down</string>
     <string name="gyroscope_speed_up_down_hint">In percent of the gyroscope speed. Many games turn the view more slowly up and down than to the sides: set more here.</string>
+    <string name="gyroscope_curve">Game stick curve</string>
+    <string name="gyroscope_smoothing">Gyroscope smoothing</string>
+    <string name="gyroscope_stick">Gyroscope stick</string>
+    <string name="gyro_stick_hint">Which stick the gyroscope turns: the right stick (camera) by default, or the left one. Only for controller layouts.</string>
+    <string name="gyroscope_top_speed">Game stick top speed</string>
+    <string name="gyro_smoothing_hint">Evens out slow hand movements; fast turns pass through at once.</string>
+    <string name="gyro_game_dead_zone">Game stick dead zone</string>
+    <string name="gyro_game_dead_zone_hint">How much of the game\'s right stick does nothing before it starts to turn. Only for controller layouts: a keyboard and mouse layout moves the mouse directly.</string>
+    <string name="gyro_curve_hint">How the game answers its right stick: 100 % is straight, more turns slower near the middle. Only for controller layouts.</string>
+    <string name="gyro_top_speed_hint">How fast the game turns with its right stick all the way (Auto = 137.5 °/s). Only for controller layouts.</string>
+    <string name="advanced_gyro_settings">Advanced gyro settings</string>
     <string name="gyroscope_while_it_is_on">Gyroscope while it is on</string>
     <string name="h_264_plays_everywhere_h_265">H.264 plays everywhere. H.265 makes a smaller file, but older programs do not open it.</string>
     <string name="h_min_left">%1$s h %2$s min left</string>
